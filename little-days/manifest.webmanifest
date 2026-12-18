@@ -1,0 +1,18 @@
+{
+  "name": "小日子帳本 Little Days",
+  "short_name": "小日子",
+  "description": "輕鬆記錄日常與精確核對帳戶的小日子帳本",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FAF6EE",
+  "theme_color": "#FAF6EE",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
