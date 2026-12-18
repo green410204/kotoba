@@ -1,18 +1,14 @@
 {
-  "name": "小日子帳本 Little Days",
-  "short_name": "小日子",
-  "description": "輕鬆記錄日常與精確核對帳戶的小日子帳本",
-  "start_url": "./",
-  "scope": "./",
-  "display": "standalone",
-  "background_color": "#FAF6EE",
-  "theme_color": "#FAF6EE",
-  "icons": [
-    {
-      "src": "./icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
-    }
+  "name":"小日子帳本 Little Days",
+  "short_name":"小日子",
+  "description":"記錄收支、發票與代墊，按月核對帳戶。",
+  "start_url":"./",
+  "scope":"./",
+  "display":"standalone",
+  "background_color":"#faf7f0",
+  "theme_color":"#faf7f0",
+  "icons":[
+    {"src":"./cat.webp","sizes":"512x512","type":"image/webp","purpose":"any"},
+    {"src":"./apple-touch-icon.png","sizes":"180x180","type":"image/png","purpose":"any"}
   ]
 }
