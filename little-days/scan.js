@@ -1,6 +1,6 @@
 // 圖片及 PDF 全程留在本機。只有使用者選檔後才下載固定版號的引擎，先核對雜湊再載入。
-import {files} from './resources.js?v=7.1';
-import {check} from './ledger.js?v=7.1';
+import {files} from './resources.js?v=7.2';
+import {check} from './ledger.js?v=7.2';
 async function load(name){
   const [path,hash]=files[name];
   for(const root of ['https://cdn.jsdelivr.net/npm/','https://unpkg.com/']){

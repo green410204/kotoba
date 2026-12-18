@@ -1,5 +1,5 @@
 // IndexedDB 的讀寫交易會跨分頁排序。讀取、套用單次變更、保存舊版在同一個交易內完成。
-import {normalize,check,id,fresh,clone,same} from './ledger.js?v=7.1';
+import {normalize,check,id,fresh,clone,same} from './ledger.js?v=7.2';
 const key='littleDaysV3', old='littleDaysPrevious';
 let db,channel;
 export let warning='', history=[], broken='',state=fresh();
