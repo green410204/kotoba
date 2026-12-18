@@ -1,6 +1,7 @@
+import {flow,validateShares,validateLinks,shared} from './sharing.js?v=7';
 // 欄位名稱沿用原帳本。金額輸入以元顯示，運算一律使用整數分，點數限整點。
 export const defaults=['中信 LINE Pay 金融卡','國泰・日常花費','國泰・大額支出','國泰・存款＋股票','國泰・緊急預備金','CUBE 信用卡','LINE 錢包','現金','LINE POINTS','小樹點'];
-export const types={expense:'支出',advance:'朋友代墊',redeem:'點數折抵',income:'收入',repay:'收回代墊',refund:'消費退款',reward:'回饋入點',transfer:'轉帳'};
+export const types={expense:'支出',advance:'代墊',payback:'已還款',redeem:'點數折抵',income:'收入',repay:'收回代墊／分帳',refund:'消費退款',reward:'回饋入點',transfer:'轉帳'};
 export const cents=x=>Math.round(Number(x||0)*100);
 export const fmt=x=>Number(x).toLocaleString('zh-TW',{maximumFractionDigits:2});
 export const id=()=>crypto.randomUUID();
@@ -10,19 +11,18 @@ export const validDay=x=>/^\d{4}-\d\d-\d\d$/.test(x)&&Number.isFinite(Date.parse
 export const okMoney=n=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n)<1e12&&Math.abs(cents(n)-n*100)<.0001;
 export function check(test,hint){if(!test) throw new Error(hint)}
 export function fresh(){
-  return {schemaVersion:2,accounts:defaults.map((name,i)=>({name,opening:null,kind:i===5?'credit':i>7?'points':'cash'})),
+  return {schemaVersion:3,pet:{name:'小米',budget:0,limit:20},accounts:defaults.map((name,i)=>({name,opening:null,kind:i===5?'credit':i>7?'points':'cash'})),
     cats:['飲食','日常購物','交通','居住','休閒娛樂','旅遊','學習工作','健康醫療','人情送禮','其他','未分類'],
     checks:{},rules:{},entries:[],inbox:[]};
 }
 export const pay=(s,n)=>s.accounts.filter(a=>n?a.kind===n:a.kind!=='points').map(a=>a.name);
-export const balance=(s,a)=>a.opening===null?null:(cents(a.opening)+s.entries.reduce((v,e)=>v+((e.to===a.name)-(e.from===a.name))*cents(e.amount),0))/100;
-export const pending=(s,a,ignore)=>cents(a.amount)-cents(a.own)-s.entries.reduce((n,x)=>n+(x.type==='repay'&&x.link===a.id&&x.id!==ignore?cents(x.amount):0),0);
-export const cost=e=>e.type==='expense'?cents(e.amount):e.type==='advance'?cents(e.own):e.type==='refund'?-cents(e.amount):0;
+export const balance=(s,a)=>a.opening===null&&a.kind!=='credit'?null:(cents(a.opening)+s.entries.reduce((v,e)=>v+flow(e,a.name),0))/100;
+export const cost=e=>shared(e)?cents(e.own):e.type==='expense'?cents(e.amount):e.type==='refund'?-cents(e.amount):0;
 export const inflow=t=>['income','reward','refund','repay'].includes(t);
 export const points=t=>['reward','redeem'].includes(t);
 export const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export function totals(entries){
-  const sums={net:0,income:0,earned:0,used:0,estimate:0,cats:new Map()};
+  const sums={net:0,income:0,earned:0,used:0,cats:new Map()};
   for(const e of entries){
     const n=cost(e),k=e.cat||'未分類';
     sums.net+=n;
@@ -30,7 +30,7 @@ export function totals(entries){
     if(e.type==='income')sums.income+=cents(e.amount);
     if(e.type==='reward')sums.earned+=e.amount;
     if(e.type==='redeem')sums.used+=e.amount;
-    if(e.from===defaults[0]&&['expense','advance'].includes(e.type))sums.estimate+=Math.floor(cents(e.amount)/10000);
+    sums.used+=e.line||0;
   }
   return sums;
 }
@@ -38,37 +38,49 @@ export function totals(entries){
 export function normalize(raw){
   const s=clone(raw);
   check(s&&Array.isArray(s.entries)&&s.accounts?.length&&Array.isArray(s.accounts)&&Array.isArray(s.cats)&&s.cats.length,'這份檔案缺少帳戶、分類或交易。');
-  check(!s.schemaVersion||s.schemaVersion<=2,'這份備份來自較新的版本，請先更新。');
-  s.rules??={}; s.checks??={}; s.inbox??=[]; s.schemaVersion=2;
+  check(!s.schemaVersion||s.schemaVersion<=3,'這份備份來自較新的版本，請先更新。');
+  s.rules??={}; s.checks??={}; s.inbox??=[]; s.schemaVersion=3;
+  s.pet??={name:'小米',budget:0,limit:20};
+  check(typeof s.pet.name==='string'&&s.pet.name.trim()&&okMoney(s.pet.budget)&&s.pet.budget>=0&&Number.isInteger(s.pet.limit)&&s.pet.limit>=1&&s.pet.limit<=99,'請檢查貓咪名稱、每月預算與提醒比例。');
+  for(const e of s.entries){
+    if(e.type==='advance'&&!e.people){
+      e.people=[{id:'prior',name:e.note?.trim()||'未命名對象',amount:(cents(e.amount)-cents(e.own))/100}];
+      e.payer='me';
+      if(e.own>0){e.type='expense';e.split='custom'}
+    }
+    if(e.type==='repay'&&!e.person)e.person='prior';
+  }
   check([s.rules,s.checks].every(v=>typeof v==='object'&&!Array.isArray(v))&&Array.isArray(s.inbox),'設定內容有誤。');
   const str=x=>typeof x==='string'&&!!x.trim();
   check(s.cats.every(str)&&s.accounts.every(a=>str(a.name)&&['cash','points','credit'].includes(a.kind)&&(a.opening===null||okMoney(a.opening))),'請確認分類、帳戶名稱與期初餘額。');
-  const accounts=new Map(s.accounts.map(a=>[a.name,a.kind])),refs=new Map(),paid=new Map(),codes=new Set();
+  const accounts=new Map(s.accounts.map(a=>[a.name,a.kind])),refs=new Map(),codes=new Set();
   check(accounts.size===s.accounts.length,'帳戶名稱重複。');
   check(Object.values(s.checks).every(c=>c&&okMoney(c.actual)&&validDay(c.date)),'對帳資料有誤。');
   check(s.inbox.every(r=>str(r?.id)&&typeof r.note==='string'&&typeof r.date==='string'&&typeof r.source==='string'),'待確認清單有誤。');
   for(const e of s.entries){
     check(str(e?.id)&&!refs.has(e.id)&&Object.hasOwn(types,e.type)&&validDay(e.date),'交易編號、類型或日期有誤。');
     refs.set(e.id,e);
-    check(okMoney(e.amount)&&e.amount>0&&(!points(e.type)||Number.isInteger(e.amount)),'請輸入正數，金額可至小數第二位，點數限整數。');
+    check(okMoney(e.amount)&&(e.amount>0||e.type==='expense'&&e.amount===0&&e.line>0)&&(!points(e.type)||Number.isInteger(e.amount)),'請輸入正數，金額可至小數第二位，點數限整數。');
     const from=accounts.get(e.from),to=accounts.get(e.to);
     const cash=x=>['cash','credit'].includes(x);
-    const valid={expense:cash(from)&&!e.to,advance:cash(from)&&!e.to,redeem:from==='points'&&!e.to,
+    validateShares(e);
+    const external=shared(e)&&!['me','each'].includes(e.payer);
+    const paidByMe=(external?!e.from:cash(from))&&!e.to;
+    const valid={expense:paidByMe,advance:paidByMe,payback:from==='cash'&&!e.to,redeem:from==='points'&&!e.to,
       income:to==='cash'&&!e.from,repay:to==='cash'&&!e.from,refund:cash(to)&&!e.from,reward:to==='points'&&!e.from,
       transfer:from==='cash'&&cash(to)&&e.from!==e.to};
     check(valid[e.type],'請確認交易的付款及入帳帳戶，轉出與轉入須不同。');
     if(e.type==='advance')check(okMoney(e.own)&&e.own>=0&&e.own<=e.amount,'自己負擔的金額需在零與代墊總額之間。');
-    if(e.type==='repay')paid.set(e.link,(paid.get(e.link)||0)+cents(e.amount));
+    if(e.adjust!=null)check(okMoney(e.adjust)&&(!e.adjust||(e.type==='transfer'&&to==='credit'&&cents(e.amount)+cents(e.adjust)>0)),'請確認卡費差額。');
+    if(e.photo)check(typeof e.photo==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(e.photo),'無法讀取明細照片。');
+    if(e.items)check(Array.isArray(e.items)&&e.items.every(i=>typeof i.name==='string'&&(i.price===''||okMoney(i.price))),'請確認品名與明細金額。');
     if(e.invoice){
       check(/^[A-Z]{2}-\d{8}$/.test(e.invoice)&&!codes.has(e.invoice),'發票號碼重複或格式有誤。');
       codes.add(e.invoice);
     }
     for(const k of ['note','tags','cat','source'])check(e[k]==null||typeof e[k]==='string','交易文字欄位格式有誤。');
   }
-  for(const [key,n] of paid){
-    const a=refs.get(key);
-    check(a?.type==='advance'&&n<=cents(a.amount)-cents(a.own),'已有關聯還款，請確認代墊金額及尚欠餘額。');
-  }
+  validateLinks(s.entries,refs);
   return s;
 }
 // 稽核與合併使用原始版本。兩分頁新增可共存，同一筆編輯衝突則保留草稿。
@@ -78,7 +90,7 @@ export function applyEntry(s,e,before){
     check(pos>=0&&same(s.entries[pos],before),'這筆交易已在其他分頁變更。請回明細重新開啟。');
     s.entries[pos]=e;
   }else{check(pos<0,'這筆紀錄已儲存。');s.entries.push(e)}
-  if(e.type==='expense'&&e.note?.trim())Object.defineProperty(s.rules,e.note.trim(),{value:{cat:e.cat,from:e.from},enumerable:true,configurable:true,writable:true});
+  if(e.type==='expense'&&e.from&&e.note?.trim())Object.defineProperty(s.rules,e.note.trim(),{value:{cat:e.cat,from:e.from},enumerable:true,configurable:true,writable:true});
 }
 export const invCode=s=>String(s||'').trim().toUpperCase().replace(/^([A-Z]{2})[\s-]?(\d{8})$/,'$1-$2');
 // 比對發票號碼優先，其次比對金額與日期。入帳日可比消費日稍晚，只建議不自動過帳。

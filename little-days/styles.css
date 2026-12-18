@@ -62,3 +62,35 @@ input[type=month]{appearance:none;-webkit-appearance:none;min-width:0;max-width:
 .source:focus-within{outline:3px solid #9dae8b}
 .source svg{display:block;margin:0 auto 6px}
 @media(max-width:360px){.hero .cat{top:12px}.choice.large button{font-size:14px}}
+/* 四個角色姿態共用透明圖集。按首頁小貓即可設定名字和預算。 */
+.pet{display:inline-block;flex:none;aspect-ratio:1;background-image:url('./mimi.webp');background-size:200% 200%;background-repeat:no-repeat}
+.pet.happy{background-position:0 0}.pet.worry{background-position:100% 0}.pet.sad{background-position:0 100%}.pet.wave{background-position:100% 100%}
+.little{width:78px}.tiny{width:48px}.mini{width:73px;max-width:100%}
+.hero{padding:13px 17px 15px}.heroTop{display:flex;align-items:center;justify-content:space-between;gap:0}
+.heroTop>div{flex:1}.heroTop .meta,.heroTop .amount{max-width:100%}
+.hero.tone-worry{background:linear-gradient(115deg,#faf1d7,#f7e5c5);border-color:#eed8b1;color:#704d21}
+.hero.tone-sad{background:linear-gradient(115deg,#e7edf1,#e1e7f1);border-color:#d7e0ed;color:#425366}
+.hero.tone-wave{background:linear-gradient(110deg,#e9efdf,#f2efdb)}
+.hero .kicker,.hero .meta,.hero .stats small{color:inherit}
+.petButton{width:40%;max-width:150px;padding:0;display:block;line-height:0;background:none;border:0}
+.heroPet{width:100%}.hero .stats{margin-top:10px;padding-top:10px}
+.meter{height:6px;margin:8px 0 5px;border-radius:50px;background:#ffffffad;overflow:hidden}.meter i{display:block;background:#809c71;height:100%;border-radius:50px}.tone-worry .meter i{background:#c08a47}
+.meterText{font-size:12px}.faces{display:flex;justify-content:space-around;align-items:center;margin-top:14px}.faces>div{text-align:center}
+.balanceHead{background:var(--cream);padding:7px 11px;margin-top:12px;border-radius:10px;font-size:14px}
+.due{padding:13px 0;border-bottom:1px solid var(--stroke);font-size:15px}.due:last-child{border:0;padding-bottom:0}
+.paidCheck{flex:none;padding:7px 10px;color:var(--green)}.paidCheck i{width:17px;height:17px;border-radius:6px;border:1.5px solid #87967b;line-height:14px;font-style:normal}.paidCheck.selected{background:var(--light)}
+.collect .spread{margin-top:10px}
+.captureRow{display:grid;grid-template-columns:minmax(0,1fr) 52px 52px;gap:7px;margin:12px 0 6px}.captureRow .amountBox{margin:0;padding:7px 10px;height:60px}
+.captureRow .amountBox input{font-size:25px}.captureRow .amountBox span{font-size:14px}
+.capture{position:relative;margin:0;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:14px;gap:3px;background:var(--light);color:var(--green);font-size:12px;cursor:pointer;overflow:hidden}
+.capture input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0;padding:0}.capture:focus-within{outline:2px solid #789675}
+#progress:empty{display:none}.entry .toggle{display:flex;gap:5px;align-items:center;min-height:38px;margin-top:9px;cursor:pointer}.toggle span{font-size:12px;color:var(--muted);font-weight:400}
+.splitBox,.smallBox,.linkBox,.lineBox{padding:12px;background:#f6f3eb;border-radius:16px;margin:9px 0;font-size:14px}
+.smallBox{background:#ebf0e4;color:#4b6043}.lineBox{display:grid;gap:8px;text-align:left}.lineBox label{display:grid;grid-template-columns:1fr 30%;align-items:center}.lineBox input{text-align:right;margin:0}
+.splitBox>label:first-child,.lineBox>label:first-child,.smallBox>label:first-child,.linkBox>label:first-child{margin:0}
+.personRow{display:flex;gap:6px;align-items:end}.personRow label{flex:1;font-size:13px}.personRow input{padding:9px}.personRow button{flex:none;font-size:13px}
+.photoLink{display:inline-flex;align-items:center;gap:8px;text-decoration:none;color:var(--green);font-size:14px;vertical-align:middle}
+.photoLink img{width:52px;height:64px;object-fit:cover;border-radius:7px}.raw{white-space:pre-wrap;user-select:text}
+dialog{padding:10px;border:0;border-radius:15px;max-width:min(96vw,740px);max-height:90dvh}dialog img{display:block;width:100%;max-height:78dvh;object-fit:contain}dialog::backdrop{background:#282217a8}
+.entry .items{border-bottom:1px solid var(--stroke);padding-bottom:4px}.entry details+details{margin-top:0}
+@media(max-width:360px){.captureRow{grid-template-columns:minmax(0,1fr) 45px 45px;gap:5px}.captureRow .amountBox input{font-size:21px}.entry .actions.tight button{font-size:12px}.hero{padding-inline:14px}}

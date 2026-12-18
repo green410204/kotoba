@@ -1,6 +1,6 @@
 // 圖片及 PDF 全程留在本機。只有使用者選檔後才下載固定版號的引擎，先核對雜湊再載入。
-import {files} from './resources.js?v=6';
-import {check} from './ledger.js?v=6';
+import {files} from './resources.js?v=7';
+import {check} from './ledger.js?v=7';
 async function load(name){
   const [path,hash]=files[name];
   for(const root of ['https://cdn.jsdelivr.net/npm/','https://unpkg.com/']){
@@ -37,7 +37,7 @@ async function engine(notify){
     return w;
   }finally{links.forEach(x=>URL.revokeObjectURL(x))}
 }
-// 限縮畫素量，將深色模式反相並提升對比，原始圖檔不修改、不存入帳本。
+// 限縮畫素量，將深色模式反相並提升對比，原始圖檔不修改，帳本另留縮小副本。
 function prepare(img){
   const c=document.createElement('canvas'),scale=Math.min(1.5,1450/img.width,3600/img.height);
   c.width=Math.round(img.width*scale);c.height=Math.round(img.height*scale);

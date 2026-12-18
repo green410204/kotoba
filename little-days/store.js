@@ -1,5 +1,5 @@
 // IndexedDB 的讀寫交易會跨分頁排序。讀取、套用單次變更、保存舊版在同一個交易內完成。
-import {normalize,check,id,fresh,clone,same} from './ledger.js?v=6';
+import {normalize,check,id,fresh,clone,same} from './ledger.js?v=7';
 const key='littleDaysV3', old='littleDaysPrevious';
 let db,channel;
 export let warning='', history=[], broken='',state=fresh();
@@ -19,10 +19,27 @@ function fallback(){
   if(!s&&!prior&&prev&&!raw)broken=prev;
   return {state:s||prior||fresh(),history:s&&prior?[prior]:[],blocked:!!broken&&!prior};
 }
+// 同一張照片在十次快照中只保留一份，匯出備份時再帶回每筆紀錄。
+function packPhotos(pack){
+  const pool=[],indices=new Map();
+  const fold=s=>({...s,entries:s.entries.map(e=>{
+    if(!e.photo)return e;
+    if(!indices.has(e.photo)){indices.set(e.photo,pool.length);pool.push(e.photo)}
+    return {...e,photo:indices.get(e.photo)};
+  })});
+  return {state:fold(pack.state),history:pack.history.map(fold),pool};
+}
+function expand(pack){
+  if(!pack?.pool)return pack;
+  for(const s of [pack.state,...pack.history])for(const e of s.entries){
+    if(typeof e.photo==='number')e.photo=pack.pool[e.photo];
+  }
+  return {state:pack.state,history:pack.history};
+}
 function readPack(){
   return new Promise((ok,bad)=>{
     const req=db.transaction('data').objectStore('data').get('ledger');
-    req.onsuccess=()=>ok(req.result);req.onerror=()=>bad(req.error);
+    req.onsuccess=()=>ok(expand(req.result));req.onerror=()=>bad(req.error);
   });
 }
 function accept(pack){
@@ -59,14 +76,14 @@ export async function write(action,replace=false){
     let next,fail;
     q.onsuccess=()=>{
       try{
-        const p=q.result||fallback(),current=normalize(p.state);
+        const p=expand(q.result)||fallback(),current=normalize(p.state);
         check(!p.blocked||replace,'原帳本無法讀取，請先到設定還原備份。');
         const copy=clone(current);
         const result=action(copy);
         const s=normalize(result||copy);
         s.version=id();s.savedAt=new Date().toISOString();
         next={state:s,history:[current,...p.history].slice(0,10)};
-        store.put(next,'ledger');
+        store.put(packPhotos(next),'ledger');
       }catch(e){fail=e;tx.abort()}
     };
     tx.oncomplete=()=>ok(next);
@@ -76,8 +93,12 @@ export async function write(action,replace=false){
   // 本機鏡像供舊版升級及緊急救援。鏡像額度不足不會撤銷已提交的帳本。
   try{
     if(broken&&!localStorage.getItem('littleDaysDamaged'))localStorage.setItem('littleDaysDamaged',broken);
-    localStorage.setItem(old,JSON.stringify(history[0]));
-    localStorage.setItem(key,JSON.stringify(state));
+    const mirror=s=>({...s,entries:s.entries.map(e=>{
+      if(!e.photo)return e;
+      const {photo,...left}=e;return {...left,photoOmitted:true};
+    })});
+    localStorage.setItem(old,JSON.stringify(mirror(history[0])));
+    localStorage.setItem(key,JSON.stringify(mirror(state)));
   }catch{warning='帳本已存入本機資料庫，備用副本空間不足，請匯出備份。'}
 }
 export function restore(s,expected){

@@ -1,4 +1,4 @@
-import {id,invCode,validDay,check,pay,types,points} from './ledger.js?v=6';
+import {id,invCode,validDay,check,pay,types,points} from './ledger.js?v=7';
 // 適用常見台灣銀行與信用卡匯出欄位。無法判斷金流方向的資料需手動選取類型。
 const tidy=x=>String(x??'').normalize('NFKC').trim();
 const yr=n=>Number(n)<1911?Number(n)+1911:Number(n);
