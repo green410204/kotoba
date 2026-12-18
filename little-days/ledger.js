@@ -1,4 +1,4 @@
-import {flow,validateShares,validateLinks,shared} from './sharing.js?v=7';
+import {flow,validateShares,validateLinks,shared} from './sharing.js?v=7.1';
 // 欄位名稱沿用原帳本。金額輸入以元顯示，運算一律使用整數分，點數限整點。
 export const defaults=['中信 LINE Pay 金融卡','國泰・日常花費','國泰・大額支出','國泰・存款＋股票','國泰・緊急預備金','CUBE 信用卡','LINE 錢包','現金','LINE POINTS','小樹點'];
 export const types={expense:'支出',advance:'代墊',payback:'已還款',redeem:'點數折抵',income:'收入',repay:'收回代墊／分帳',refund:'消費退款',reward:'回饋入點',transfer:'轉帳'};
@@ -11,7 +11,7 @@ export const validDay=x=>/^\d{4}-\d\d-\d\d$/.test(x)&&Number.isFinite(Date.parse
 export const okMoney=n=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n)<1e12&&Math.abs(cents(n)-n*100)<.0001;
 export function check(test,hint){if(!test) throw new Error(hint)}
 export function fresh(){
-  return {schemaVersion:3,pet:{name:'小米',budget:0,limit:20},accounts:defaults.map((name,i)=>({name,opening:null,kind:i===5?'credit':i>7?'points':'cash'})),
+  return {schemaVersion:4,removed:[],pet:{name:'小米',budget:0,limit:20},accounts:defaults.map((name,i)=>({name,opening:null,kind:i===5?'credit':i>7?'points':'cash'})),
     cats:['飲食','日常購物','交通','居住','休閒娛樂','旅遊','學習工作','健康醫療','人情送禮','其他','未分類'],
     checks:{},rules:{},entries:[],inbox:[]};
 }
@@ -38,8 +38,9 @@ export function totals(entries){
 export function normalize(raw){
   const s=clone(raw);
   check(s&&Array.isArray(s.entries)&&s.accounts?.length&&Array.isArray(s.accounts)&&Array.isArray(s.cats)&&s.cats.length,'這份檔案缺少帳戶、分類或交易。');
-  check(!s.schemaVersion||s.schemaVersion<=3,'這份備份來自較新的版本，請先更新。');
-  s.rules??={}; s.checks??={}; s.inbox??=[]; s.schemaVersion=3;
+  check(!s.schemaVersion||s.schemaVersion<=4,'這份備份來自較新的版本，請先更新。');
+  s.rules??={}; s.checks??={}; s.inbox??=[]; s.schemaVersion=4;s.removed??=[];
+  check(Array.isArray(s.removed)&&s.removed.every(r=>r?.entry&&typeof r.entry.id==='string'&&validDay(r.entry.date)&&okMoney(r.entry.amount)&&Number.isInteger(r.index)),'回收區資料不完整，未更動帳本。');
   s.pet??={name:'小米',budget:0,limit:20};
   check(typeof s.pet.name==='string'&&s.pet.name.trim()&&okMoney(s.pet.budget)&&s.pet.budget>=0&&Number.isInteger(s.pet.limit)&&s.pet.limit>=1&&s.pet.limit<=99,'請檢查貓咪名稱、每月預算與提醒比例。');
   for(const e of s.entries){

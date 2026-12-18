@@ -1,8 +1,9 @@
-import {state as S,start,write,history,warning,restore,broken} from './store.js?v=7';
-import {defaults,types,fmt,cents,today,id,clone,check,points,inflow,pay,balance,cost,totals,okMoney,same,normalize,applyEntry,invCode,matches,validDay} from './ledger.js?v=7';
-import {shared,settlement,calcShares,percent,mood,lineAccount,outstanding} from './sharing.js?v=7';
-import {receiptText,compact} from './receipt.js?v=7';
-import {seal,unpack,sync} from './backup.js?v=7';
+import {state as S,start,write,history,warning,restore,broken} from './store.js?v=7.1';
+import {defaults,types,fmt,cents,today,id,clone,check,points,inflow,pay,balance,cost,totals,okMoney,same,normalize,applyEntry,invCode,matches,validDay} from './ledger.js?v=7.1';
+import {recoverable,moveToBin,restoreItem,movements} from './safeguards.js?v=7.1';
+import {flow,personLabel,shared,settlement,calcShares,percent,mood,lineAccount,outstanding} from './sharing.js?v=7.1';
+import {receiptText,compact} from './receipt.js?v=7.1';
+import {seal,unpack,sync} from './backup.js?v=7.1';
 const $=sel=>document.querySelector(sel),v=name=>$('#'+name)?.value??'',view=$('#view');
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const iconPaths={
@@ -28,6 +29,95 @@ const nav={home:'首頁',records:'明細',add:'記帳',accounts:'帳戶',setting
 $('nav').innerHTML=Object.entries(nav).map(([k,t])=>btn('nav',icon(k)+t,k)).join('');
 let page='home',month=today().slice(0,7),annual=false,term='',filter='',busy=false,timer;
 let form,original=null,review=null,perType={},untouched=true;
+// 名單只在使用者的瀏覽器保存。首次開啟可從網址片段帶入姓名，隨即清除片段。
+const namesKey='littleDaysLocalNames';
+const cleanNames=text=>[...new Set(String(text).split(/[,，、\n]/).map(n=>n.trim()).filter(n=>n&&n.length<=32))].slice(0,80);
+function loadNames(){
+  let list=[];
+  try{list=cleanNames(localStorage.getItem(namesKey)||'')}catch{}
+  const data=new URLSearchParams(location.hash.slice(1)).get('p');
+  if(data&&data.length<2500){
+    try{
+      const raw=atob(data.replaceAll('-','+').replaceAll('_','/'));
+      const names=cleanNames(new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(raw,c=>c.charCodeAt(0))));
+      if(names.length&&!list.length){
+        list=names;localStorage.setItem(namesKey,names.join(','));
+      }
+    }catch{}
+    window.history.replaceState(null,'',location.pathname+location.search);
+  }
+  return list;
+}
+let nicknames=loadNames();
+const roster=()=>[...new Set(['爸爸','媽媽','哥哥','姐姐',...nicknames,'朋友','同事','其他'])];
+function personChoice(p,i){
+  const list=roster(),custom=p.custom||!!p.name&&!list.includes(p.name)||p.name==='其他';
+  return `<div class="choosePerson">${select('pchoice'+i,'對象 '+(i+1),[['','稍後再選'],...list],custom?'其他':p.name)}
+    ${custom?field('pname'+i,'自訂稱呼',p.name==='其他'?'':p.name,'autocomplete="off" placeholder="選填" maxlength="32"'):''}</div>`;
+}
+function nameSettings(){
+  return `<section><h2>代墊與分帳對象</h2>
+    <label>常用暱稱<textarea id="personalNames" rows="2" placeholder="用頓號隔開">${esc(nicknames.join('、'))}</textarea></label>
+    ${hint('家庭成員、朋友、同事和其他已內建。暱稱保存在這個瀏覽器，修改不會變動舊帳。')}
+    ${btn('saveNames','儲存名單','','soft full submit')}</section>`;
+}
+const signed=n=>(n<0?'−':n>0?'+':'')+whole(Math.abs(n));
+function bankLine(es){
+  const {paid,banks}=movements(S,es);
+  if(!paid)return '';
+  return `<section class="cardDebits"><div class="spread"><h2>繳卡費扣款</h2><b>−NT$ ${whole(paid)}</b></div>
+    ${[...banks].map(([name,n])=>`<div class="spread"><span>${esc(name)}</span><b>−${whole(n)} 元</b></div>`).join('')}
+    <small>已從付款帳戶扣除。刷卡時已記消費，繳款不重複計入個人淨支出。</small>
+    ${btn('cardList','查看繳款明細','','flat')}</section>`;
+}
+function accountChange(a,n){
+  if(a.kind!=='cash')return '';
+  const change=S.entries.reduce((sum,e)=>sum+flow(e,a.name),0);
+  const paid=S.entries.filter(e=>e.from===a.name&&isCard(e)).sort(sortDate)[0];
+  return (n===null?`<small>已記錄的累計異動 ${signed(change)} 元，設定期初後顯示餘額。</small>`:'')+
+    (paid?`<small>${paid.date} 繳卡費扣款 −${fmt(paid.amount)} 元</small>`:'');
+}
+// 回收區與舊版快照都只提供單筆復原，不改動當前帳本的其他交易。
+let allDates=false,lastRemoved='',recoveryRows=[];
+function recoveryButtons(){
+  const candidates=recoverable(S,history);
+  const last=candidates.find(r=>r.entry.id===lastRemoved);
+  return `${last?`<div class="undoBox"><div>已移至回收區<small>${esc(last.entry.note||types[last.entry.type])} · ${fmt(last.entry.amount)} 元</small></div>${btn('undo','復原',last.entry.id,'soft')}</div>`:''}
+  <div class="recordTools">${btn('dates',allDates?'回到所選期間':'全部月份 · '+S.entries.length+' 筆','','flat')}
+  ${btn('recovery','找回紀錄'+(candidates.length?' · '+candidates.length:''),'','flat')}</div>`;
+}
+function recovery(){
+  recoveryRows=recoverable(S,history);
+  return `<section><div class="spread"><h2>找回紀錄</h2>${btn('backRecords','回明細','','flat')}</div>
+    <small>帳本目前有 ${S.entries.length} 筆。此處列出回收區，以及最近 ${history.length} 份本機快照中、目前帳本沒有的紀錄。可逐筆復原，不會取代其他資料。</small>
+    <div class="actions">${btn('every','查看全部月份','','soft')}${btn('export','備份目前帳本')}</div>
+    ${recoveryRows.map(({entry:e,at,source})=>`<div class="line"><div><small>${e.date} · ${esc(types[e.type])} · ${source}</small>
+      <b>${esc(e.note||e.cat||types[e.type])}　${fmt(e.amount)}${points(e.type)?' 點':' 元'}</b>
+      <small>${esc([e.from,e.to].filter(Boolean).join(' → '))}${e.photo?' · 附照片':''}</small>
+      ${at?`<small>${source==='回收區'?'移除':'快照'}時間 ${esc(stamp({savedAt:at}))}</small>`:''}</div>
+      ${btn('undo','復原',e.id,'soft')}</div>`).join('')||'<div class="empty">目前沒有可找回的紀錄。請確認正在使用原本記帳的裝置與瀏覽器。</div>'}
+    </section>`;
+}
+async function undoOne(key){
+  const target=recoverable(S,history).find(r=>r.entry.id===key);
+  check(target,'找不到這筆紀錄，請重新查看明細。');
+  const e=target.entry;
+  const similar=S.entries.some(x=>x.date===e.date&&x.type===e.type&&x.amount===e.amount&&x.from===e.from&&x.to===e.to);
+  if((similar||target.source==='歷史快照')&&!confirm((similar?'帳本內已有同日同額的類似紀錄。':'')+'只復原 '+e.date+' 的「'+(e.note||types[e.type])+'」 '+fmt(e.amount)+(points(e.type)?' 點':' 元')+'？'))return;
+  await write(s=>{restoreItem(s,target)});
+  lastRemoved='';filter=term='';allDates=true;go('records');toast('已復原這筆紀錄，其他交易保留。');
+}
+async function removeOne(){
+  const target=clone(original);
+  if(!target)return;
+  const message='將 '+target.date+' 的「'+(target.note||types[target.type])+'」 '+fmt(target.amount)+(points(target.type)?' 點':' 元')+' 移至回收區？'+(settlement(target)?'這筆收付款會回到待結清。':'');
+  if(!confirm(message))return;
+  await write(s=>{moveToBin(s,target)},false,target.id);
+  lastRemoved=target.id;form=original=review=quick=null;perType={};
+  // 沿用原本的年報、月份及搜尋條件，避免其他月份的資料突然從畫面消失。
+  go('records');
+}
+
 function toast(t,err=false){
   const node=$('#toast');clearTimeout(timer);node.textContent=t;node.className=err?'error':'';node.hidden=false;
   timer=setTimeout(()=>node.hidden=true,err?6500:2800);
@@ -57,7 +147,7 @@ function petSettings(){
     ${field('budget','每月預算（元）',S.pet.budget||'','inputmode="decimal" placeholder="留白就用當月收入"')}
     ${field('limit','剩餘多少百分比時開始緊張',S.pet.limit,'type="number" inputmode="numeric" min="1" max="99"')}
     <div class="faces">${['happy','worry','sad'].map((k,i)=>`<div>${kitty(k,'mini')}<small>${['還有餘裕','快見底','結餘為負'][i]}</small></div>`).join('')}</div>
-    ${hint('剩餘金額按預算或收入減去個人淨支出計算。年報按全年收入或每月預算乘以 12 計算。')}
+    ${hint('未設預算時，貓咪看銀行與現金帳戶的當期淨變動。設定預算後，改按預算減個人淨支出計算，年報使用 12 個月的預算。')}
     ${btn('petSave','儲存設定','','primary full submit')}</section>`;
 }
 let dueLines=[],quick=null;
@@ -78,27 +168,32 @@ function reminders(){
   }).join('')}</section>`;
 }
 function hero(es,t){
-  const {base,budget,left,face}=mood(S,t,annual);
+  const {change}=movements(S,es);
+  const {base,budget,left,face}=mood(S,t,annual,change);
   const words={wave:'今天一起記一筆吧',happy:'還有餘裕，喵！',worry:'快見底了，留一點喔',sad:'超出 '+whole(-left)+' 元了，喵…'};
   const owed=outstanding(S).filter(p=>p.kind==='repay').reduce((n,p)=>n+p.left,0);
   return bar()+`<section class="hero tone-${face}"><div class="heroTop"><div>
-    <div class="kicker">${annual?'年度':'當月'}${budget?'預算剩餘':'收支結餘'}</div>
+    <div class="kicker">${annual?'年度':'當月'}${budget?'預算剩餘':'現金結餘'}</div>
     <div class="amount"><span>NT$</span> ${whole(left)}</div>
     <div class="meta">${esc(S.pet.name)} · ${words[face]}</div></div>
     <button class="petButton" data-do="pet" aria-label="調整貓咪與預算">${kitty(face,'heroPet')}</button></div>
     ${base>0?`<div class="meter"><i style="width:${Math.min(100,Math.max(0,100*left/base))}%"></i></div><div class="spread meterText"><span>${budget?'預算':'收入'} ${whole(base)} 元</span><span>剩 ${Math.max(0,Math.floor(left/base*100))}%</span></div>`:''}
     <div class="stats"><div><small>收入</small><b>${whole(t.income)}</b></div><div><small>個人淨支出</small><b>${whole(t.net)}</b></div><div><small>待收款</small><b>${whole(owed)}</b></div></div>
-  </section>${reminders()}${annual?chart(es):''}`;
+      <small class="cashBasis">${budget?'當期現金淨變動 '+signed(change)+' 元':'銀行、現金與錢包的本期淨變動'}</small>
+  </section>${bankLine(es)}${reminders()}${annual?chart(es):''}`;
 }
 function records(){
-  return bar()+`<section><div class="spread"><h2>交易明細</h2>${kitty('wave','tiny')}</div>
+  return (allDates?'<div class="allHeading">全部月份</div>':bar())+recoveryButtons()+`<section><div class="spread"><h2>交易明細</h2>${kitty('wave','tiny')}</div>
     <input type="search" id="search" aria-label="搜尋明細" placeholder="店家、品項、人名、金額或帳戶" value="${esc(term)}">
     <select id="filter" aria-label="篩選類型">${opt([['','所有類型'],['split','分帳'],['card','繳卡費'],...Object.entries(types).filter(([k])=>!points(k)||S.entries.some(e=>e.type===k))],filter)}</select>
     <div id="rows">${filtered()}</div></section>`;
 }
 const isCard=e=>e.type==='transfer'&&pay(S,'credit').includes(e.to);
 function filtered(){
-  return rows(visible().filter(e=>(!filter||(filter==='split'?e.split:filter==='card'?isCard(e):e.type===filter&&!isCard(e)))&&[e.note,e.cat,e.tags,e.from,e.to,e.invoice,e.amount,e.source,...(e.people||[]).map(p=>p.name),...(e.items||[]).map(i=>i.name)].join(' ').toLowerCase().includes(term.toLowerCase())));
+  const listed=allDates?S.entries.slice().reverse().sort(sortDate):visible();
+  const matched=listed.filter(e=>(!filter||(filter==='split'?e.split:filter==='card'?isCard(e):e.type===filter&&!isCard(e)))&&[e.note,e.cat,e.tags,e.from,e.to,e.invoice,e.amount,e.source,...(e.people||[]).map(p=>p.name),...(e.items||[]).map(i=>i.name)].join(' ').toLowerCase().includes(term.toLowerCase()));
+  const summary=`<div class="spread listCount"><small>顯示 ${matched.length} 筆 · 帳本共 ${S.entries.length} 筆</small>${matched.length<S.entries.length?btn('every','顯示全部','','flat'):''}</div>`;
+  return summary+rows(matched);
 }
 function rows(entries){
   if(!entries.length)return '<div class="empty">這段期間還沒有符合的紀錄</div>';
@@ -106,10 +201,10 @@ function rows(entries){
     const incoming=inflow(e.type),kind=isCard(e)?'繳卡費':e.split?'分帳':types[e.type];
     const detail=[e.date.slice(5).replace('-','/'),kind,e.cat,e.tags].filter(Boolean).join(' · ');
     const paid=[e.from,e.to].filter(Boolean).join(' → ');
-    const extras=[e.line?'折抵 '+e.line+' 點':'',e.photo?'附照片':'',e.items?.length?e.items.length+' 項':'',e.adjust?'卡帳調整 '+fmt(e.adjust)+' 元':''].filter(Boolean).join(' · ');
+    const extras=[isCard(e)?'付款帳戶已扣款':'',...((e.people||[]).map(p=>personLabel(e.people,p))),e.line?'折抵 '+e.line+' 點':'',e.photo?'附照片':'',e.items?.length?e.items.length+' 項':'',e.adjust?'卡帳調整 '+fmt(e.adjust)+' 元':''].filter(Boolean).join(' · ');
     return btn('edit',`<div><b>${esc(e.note||e.cat||kind)}</b><small>${esc(detail)}</small><small>${esc(paid)}${e.invoice?' · '+esc(e.invoice):''}</small>
       ${extras?'<small class="green">'+esc(extras)+'</small>':''}</div>
-      <div class="num ${incoming?'green':''}"><strong>${incoming?'+':e.type==='transfer'||shared(e)?'':'−'}${fmt(e.amount)}${points(e.type)?' 點':''}</strong>${shared(e)?'<small>自付 '+fmt(e.own)+'</small>':''}</div>`,e.id,'line record');
+      <div class="num ${incoming?'green':''}"><strong>${incoming?'+':isCard(e)?'−':e.type==='transfer'||shared(e)?'':'−'}${fmt(e.amount)}${points(e.type)?' 點':''}</strong>${shared(e)?'<small>自付 '+fmt(e.own)+'</small>':''}</div>`,e.id,'line record');
   }).join('');
 }
 
@@ -129,7 +224,7 @@ function accounts(){
         const n=balance(S,a),c=Object.hasOwn(S.checks,a.name)&&S.checks[a.name],diff=c&&n!==null?cents(c.actual)-cents(n):null;
         const note=diff===null?'尚未核對':esc(c.date)+(diff===0?' 核對相符':' 上次餘額與現值相差 '+whole(diff)+'，請重新核對');
         return `<div class="line"><div><div class="spread"><b>${esc(a.name)}</b><strong>${n===null?'尚未設定':a.kind==='credit'?(n>0?'溢繳 ':'未繳 ')+fmt(Math.abs(n)):fmt(n)+(a.kind==='points'?' 點':'')}</strong></div>
-          <small class="${diff?'bad':''}">${note}</small><div class="actions">${btn('opening','期初',a.name)}${btn('reconcile','核對',a.name,'soft')}${a.kind==='credit'?btn('card','繳卡費',a.name):''}</div></div></div>`;
+          <small class="${diff?'bad':''}">${note}</small>${accountChange(a,n)}<div class="actions">${btn('opening','期初',a.name)}${btn('reconcile','核對',a.name,'soft')}${a.kind==='credit'?btn('card','繳卡費',a.name):''}</div></div></div>`;
       }).join('');
       return cards?`<section><h2>${title}</h2>${cards}</section>`:'';
     }).join('');
@@ -148,7 +243,6 @@ const canLine=f=>f.type==='expense'&&lineAccount(f.from)&&(!f.split||f.payer==='
 const net=f=>cents(num(f.amount))-(canLine(f)?cents(f.line):0);
 const isShared=f=>f.type==='advance'||f.type==='expense'&&!!f.split;
 const paidElsewhere=f=>isShared(f)&&!['me','each'].includes(f.payer);
-const peopleNames=()=>[...new Set(S.entries.flatMap(e=>e.people?.map(p=>p.name)||[]))];
 function blank(t){
   const cash=pay(S,'cash'),regular=pay(S);
   const pick=(arr,x)=>arr.includes(x)?x:arr[0]||'';
@@ -172,7 +266,10 @@ function readForm(){
   for(const k of ['date','amount','note','cat','tags','from','to','link','person','invoice','line','payer','statement'])if($('#'+k))form[k]=v(k);
   if($('#closeGap'))form.closeGap=$('#closeGap').checked;
   form.people.forEach((p,i)=>{
-    if($('#pname'+i))p.name=v('pname'+i);
+    if($('#pchoice'+i)){
+      p.custom=v('pchoice'+i)==='其他';
+      p.name=p.custom?(v('pname'+i).trim()||'其他'):v('pchoice'+i);
+    }
     if($('#pamt'+i))p.amount=v('pamt'+i);
   });
   form.items.forEach((row,i)=>{
@@ -195,12 +292,12 @@ function splitBlock(){
   const top=a?'':`<label class="toggle"><input type="checkbox" id="split" ${f.split?'checked':''}>分帳<span>和其他人一起消費</span></label>`;
   if(!a&&!f.split)return top;
   const other=paidElsewhere(f),custom=f.split==='custom'||a&&f.people.length>1;
-  const opts=[['me','我先付'],...(!a?[['each','各自付清']]:[]),...f.people.map((p,i)=>[p.id,(p.name.trim()||'對方 '+(i+1))+' 先付'])];
+  const opts=[['me','我先付'],...(!a?[['each','各自付清']]:[]),...f.people.map((p,i)=>[p.id,personLabel(f.people,p)+' 先付'])];
   return top+`<div class="splitBox">${a?'<b>整筆代墊</b>':'<div class="choice">'+btn('division','平均分帳','equal',custom?'':'chosen')+btn('division','分別付帳','custom',custom?'chosen':'')+'</div>'}
     ${a?hint('自己也有消費時，請在「一般支出」勾選分帳。'):''}
-    <datalist id="known">${peopleNames().map(n=>`<option value="${esc(n)}"></option>`).join('')}</datalist>
+    <small>可先儲存，之後再到明細補選對象。</small>
     ${f.people.map((p,i)=>`<div class="personRow">
-      ${field('pname'+i,'對象 '+(i+1),p.name,'autocomplete="off" list="known" placeholder="姓名" maxlength="32"')}
+      ${personChoice(p,i)}
       ${custom&&!a||custom&&!other?moneyField('pamt'+i,'分攤金額',p.amount):''}
       ${f.people.length>1?btn('dropPerson','移除',i,'bare'):''}</div>`).join('')}
     ${a&&other?'':btn('person','＋ 新增一人','','flat')}
@@ -216,7 +313,7 @@ function sharesPreview(){
   const remaining=n-people.reduce((a,r)=>a+cents(r.amount),0)-cents(own);
   if(own<0||remaining<0)return '<span class="bad">分攤金額超過實付總額</span>';
   if(remaining>0)return '還有 '+whole(remaining)+' 元未分配';
-  return `<b>我負擔 ${fmt(own)} 元</b>${people.map((p,i)=>`<small>${esc(p.name||'對方 '+(i+1))}　${fmt(p.amount)} 元</small>`).join('')}
+  return `<b>我負擔 ${fmt(own)} 元</b>${people.map((p,i)=>`<small>${esc(personLabel(people,p))}　${fmt(p.amount)} 元</small>`).join('')}
     <small>${f.payer==='each'?'各自支付，不產生待收款':f.payer==='me'?'我先付，待收 '+whole(n-cents(own))+' 元':'對方先付，我待還 '+fmt(own)+' 元'}</small>`;
 }
 function choicesForLink(){
@@ -262,7 +359,7 @@ function itemFields(){
     ${f.photo?`<a href="#photo" data-do="photo" class="photoLink"><img src="${esc(f.photo)}" alt="帳目照片">查看明細照片</a>${btn('clearPhoto','移除照片','','bare')}`:''}
     ${scanNote?`<div class="notice">${esc(scanNote)}</div>`:''}
     ${f.items.map((item,i)=>`<div class="personRow itemRow">${field('item'+i,'品名 '+(i+1),item.name,'placeholder="品項"')}${moneyField('price'+i,'小計',item.price)}${btn('dropItem','移除',i,'bare')}</div>
-      ${assign?select('who'+i,'此項由誰負擔',[['me','自己'],...f.people.map((p,k)=>[p.id,p.name||'對方 '+(k+1)])],item.who||'me'):''}`).join('')}
+      ${assign?select('who'+i,'此項由誰負擔',[['me','自己'],...f.people.map((p,k)=>[p.id,personLabel(f.people,p)])],item.who||'me'):''}`).join('')}
     <div class="actions">${btn('item','＋ 新增品項','','flat')}${f.items.length?btn('sumItems','用小計填金額','','soft'):''}${assign&&f.items.length?btn('assign','按品項分配','','soft'):''}</div>
     <small id="itemSum">${itemSummary()}</small>${f.receipt?`<details><summary>辨識文字</summary><small class="raw">${esc(f.receipt)}</small></details>`:''}
     </details>`;
@@ -282,8 +379,7 @@ function addPage(){
     ${linked?choicesForLink():''}
     <div class="captureRow">
       <label class="amountBox"><span>${points(t)?'點數':t==='card'?'實繳':'NT$'}</span><input id="amount" aria-label="金額" placeholder="0" inputmode="decimal" value="${esc(form.amount)}"></label>
-      <label class="capture">${icon('camera')}拍照<input id="camera" type="file" accept="image/*" capture="environment"></label>
-      <label class="capture">${icon('gallery')}相簿<input id="gallery" type="file" accept="image/*"></label>
+      <label class="capture">${icon('gallery')}照片<input id="gallery" type="file" accept="image/*" aria-label="照片"></label>
     </div><div id="progress" class="help" role="status"></div>
     ${field('note',label,form.note,'autocomplete="off" placeholder="選填"')}
     ${paymentFields()}
@@ -298,10 +394,10 @@ function addPage(){
 let shownSnapshots=[];
 function settings(){
   shownSnapshots=history.slice();
-  return petSettings()+(S.inbox.length?`<section><h2>舊版待確認紀錄</h2>${S.inbox.map(r=>btn('review',esc(r.note||r.date)+' · '+fmt(r.amount),r.id,'full')).join('')}</section>`:'')+`<section><h2>帳本設定</h2><div class="actions">${btn('account','新增帳戶')}${btn('category','新增分類')}</div>
+  return petSettings()+nameSettings()+(S.inbox.length?`<section><h2>舊版待確認紀錄</h2>${S.inbox.map(r=>btn('review',esc(r.note||r.date)+' · '+fmt(r.amount),r.id,'full')).join('')}</section>`:'')+`<section><h2>帳本設定</h2><div class="actions">${btn('account','新增帳戶')}${btn('category','新增分類')}</div>
     ${hint('目前有 '+S.accounts.length+' 個帳戶、'+S.entries.length+' 筆交易。')}
     ${hint('最後儲存 '+stamp(S))}</section>
-    <section><h2>備份與還原</h2>${hint('帳本保存在目前裝置與瀏覽器。網站改版會沿用帳本，清除網站資料前請先另存備份。')}
+    <section><h2>備份與還原</h2>${btn('recovery','找回紀錄與回收區','','soft full')}${hint('帳本保存在目前裝置與瀏覽器。網站改版會沿用帳本，清除網站資料前請先另存備份。')}
     <div class="actions">${btn('export','匯出 JSON','','soft')}${btn('encrypted','匯出加密檔')}</div>
     ${broken?btn('rescue','另存原始資料','','full submit'):''}
     ${field('pass','加密密語','', 'type="password" autocomplete="off" placeholder="加密或解密時填寫，至少 12 字元"')}
@@ -315,12 +411,12 @@ function settings(){
       ${field('user','WebDAV 使用者名稱','','autocomplete="off"')+field('secret','WebDAV 應用程式密碼','','type="password" autocomplete="off"')}
       ${hint('只連線到你信任的私人伺服器。採整本取代，不自動合併，請先下載最新版本再修改。帳密不寫入帳本。')}
       <div class="actions">${btn('pull','從雲端還原')}${btn('push','上傳加密帳本','','soft')}</div></details></section>
-    <div class="foot">LITTLE DAYS　·　7.0　｜　本機帳本</div>`;
+    <div class="foot">LITTLE DAYS　·　7.1　｜　本機帳本</div>`;
 }
 function draw(){
   $('#warning').hidden=!warning;$('#warning').textContent=warning;
-  document.querySelectorAll('nav button').forEach(b=>{b.classList.toggle('active',b.dataset.key===page);b.setAttribute('aria-current',b.classList.contains('active')?'page':'false')});
-  view.innerHTML=({home,records,accounts,settings,add:addPage})[page]();
+  document.querySelectorAll('nav button').forEach(b=>{b.classList.toggle('active',b.dataset.key===(page==='recovery'?'records':page));b.setAttribute('aria-current',b.classList.contains('active')?'page':'false')});
+  view.innerHTML=({home,records,recovery,accounts,settings,add:addPage})[page]();
 }
 function go(p){page=p;draw();window.scrollTo(0,0)}
 function download(body,file){
@@ -386,7 +482,7 @@ function asEntry(){
   return e;
 }
 function finish(message,home=false){
-  form=original=review=null;quick=null;perType={};term=filter='';annual=false;
+  form=original=review=null;quick=null;perType={};term=filter='';annual=false;allDates=false;lastRemoved='';
   go(home?'home':'records');toast(message);
 }
 async function saveOne(){
@@ -395,7 +491,7 @@ async function saveOne(){
     if(review){check(s.inbox.some(r=>r.id===review.id),'此舊紀錄已處理。');s.inbox=s.inbox.filter(r=>r.id!==review.id)}
     applyEntry(s,e,original);
   });
-  month=e.date.slice(0,7);finish('已儲存紀錄');
+  month=e.date.slice(0,7);finish(isCard(e)?e.from+' 已記錄扣款 '+fmt(e.amount)+' 元':'已儲存紀錄');
 }
 // 提供快速結清或切換完整表單。再次從資料庫核對未結金額，避免連點或多分頁重複收款。
 function settlementEntry(p,account){
@@ -430,7 +526,7 @@ async function scanPhoto(file){
   const image=await compact(file);
   form.photo=image;form.receipt='';scanNote='已保留照片，請核對明細。';
   try{
-    const mod=await import('./scan.js?v=7');
+    const mod=await import('./scan.js?v=7.1');
     // 載入異常時仍保留照片，避免整份表單長時間無法操作。
     let timeout;
     const limit=new Promise((_,fail)=>{timeout=setTimeout(()=>fail(Error('辨識逾時')),90000)});
@@ -446,12 +542,24 @@ async function action(k,x){
   readForm();
   switch(k){
     case 'nav':
+      if(x==='records'&&page==='home'){allDates=false;term=filter=''}
       if(x==='add'&&!form)return edit('expense');
       return go(x);
-    case 'shift':shift(Number(x));quick=null;return draw();
-    case 'period':annual=x==='y';return draw();
-    case 'month':annual=false;month=month.slice(0,5)+x;return draw();
-    case 'all':filter=term='';return go('records');
+    case 'shift':allDates=false;shift(Number(x));quick=null;return draw();
+    case 'period':allDates=false;annual=x==='y';return draw();
+    case 'month':allDates=false;annual=false;month=month.slice(0,5)+x;return draw();
+    case 'all':allDates=false;filter=term='';return go('records');
+    case 'cardList':allDates=false;filter='card';term='';return go('records');
+    case 'saveNames':{
+      const names=cleanNames(v('personalNames'));
+      localStorage.setItem(namesKey,names.join(','));nicknames=names;
+      $('#personalNames').value=names.join('、');return toast('已更新這個瀏覽器的名單');
+    }
+    case 'recovery':return go('recovery');
+    case 'backRecords':return go('records');
+    case 'undo':return undoOne(x);
+    case 'every':allDates=true;term=filter='';return go('records');
+    case 'dates':allDates=!allDates;term=filter='';return go('records');
     case 'new':return edit(x);
     case 'edit':return edit(null,S.entries.find(r=>r.id===x));
     case 'review':return edit(null,null,S.inbox.find(r=>r.id===x));
@@ -460,14 +568,7 @@ async function action(k,x){
     case 'type':return switchType(x);
     case 'cancel':{const p=review?'settings':original?'records':'home';form=original=review=null;return go(p)}
     case 'save':return saveOne();
-    case 'delete':
-      if(!confirm('確定刪除此筆交易？對應收付款會回到未結清狀態。'))return;
-      await write(s=>{
-        check(same(s.entries.find(e=>e.id===original.id),original),'紀錄已變更，請重新開啟。');
-        check(!s.entries.some(e=>e.link===original.id),'請先處理這筆款項的收付款紀錄。');
-        s.entries=s.entries.filter(e=>e.id!==original.id);
-      });
-      return finish('已刪除交易');
+    case 'delete':return removeOne();
     case 'quick':quick=quick===dueKey(dueLines[x])?null:dueKey(dueLines[x]);return draw();
     case 'partial':case 'settle':return settle(x,k==='partial');
     case 'division':form.split=x;return draw();
@@ -539,7 +640,7 @@ view.addEventListener('input',e=>{
   if(['amount','statement'].includes(el.id))form.closeGap=false;
   if(el.id.startsWith('pname')){
     form.people.forEach((p,i)=>{
-      for(const o of document.querySelectorAll('#payer option,select[id^=who] option'))if(o.value===p.id)o.textContent=(p.name.trim()||'對方 '+(i+1))+(o.parentElement.id==='payer'?' 先付':'');
+      for(const o of document.querySelectorAll('#payer option,select[id^=who] option'))if(o.value===p.id)o.textContent=personLabel(form.people,p)+(o.parentElement.id==='payer'?' 先付':'');
     });
   }
   updateHints();
@@ -553,10 +654,11 @@ view.addEventListener('change',e=>{
     await confirmRestore(await unpack(parsed,v('pass')),current);
   });
   if(page!=='add')return;
-  if(['camera','gallery'].includes(el.id)&&el.files.length){
+  if(el.id==='gallery'&&el.files.length){
     const file=el.files[0];el.value='';run(()=>scanPhoto(file));return;
   }
   readForm();
+  if(el.id.startsWith('pchoice')){draw();return}
   if(el.id==='split'){form.split=el.checked?'equal':'';if(!el.checked)form.payer='me';return draw()}
   if(el.id==='from'){untouched=false;return draw()}
   if(el.id==='payer'){

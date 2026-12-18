@@ -94,3 +94,20 @@ input[type=month]{appearance:none;-webkit-appearance:none;min-width:0;max-width:
 dialog{padding:10px;border:0;border-radius:15px;max-width:min(96vw,740px);max-height:90dvh}dialog img{display:block;width:100%;max-height:78dvh;object-fit:contain}dialog::backdrop{background:#282217a8}
 .entry .items{border-bottom:1px solid var(--stroke);padding-bottom:4px}.entry details+details{margin-top:0}
 @media(max-width:360px){.captureRow{grid-template-columns:minmax(0,1fr) 45px 45px;gap:5px}.captureRow .amountBox input{font-size:21px}.entry .actions.tight button{font-size:12px}.hero{padding-inline:14px}}
+/* 金額集中在數字區中央，照片選擇交由手機原生選單。 */
+.captureRow{grid-template-columns:minmax(0,1fr) 66px;gap:10px}
+.captureRow .amountBox{position:relative;padding:8px 14px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px}
+.captureRow .amountBox input{text-align:center;padding:0 8px 0 0;font-weight:640;font-size:26px}
+.captureRow .capture{border-radius:15px}
+.choosePerson{flex:1;min-width:0}.choosePerson select{padding-inline:8px;width:100%}
+.smallBox .help,.splitBox>small{display:block;margin-top:8px}
+.cardDebits .spread{font-size:14px;margin-bottom:7px}
+.cardDebits>.spread:first-child{margin:0 0 8px}.cardDebits>.spread:first-child b{color:var(--red);font-size:17px}
+.cardDebits small{margin:10px 0 4px}.cardDebits button{min-height:35px}
+.cashBasis{font-size:12px;color:inherit;opacity:.88;padding-top:9px}
+.recordTools,.undoBox,.allHeading{display:flex;align-items:center;justify-content:space-between;gap:7px;margin-bottom:10px}
+.recordTools{padding-inline:5px}.recordTools button{min-height:38px;padding:4px}
+.undoBox{padding:10px 14px;border:1px solid #d7e1cb;background:#f2f6ed;border-radius:15px;color:#38543c;font-size:14px}
+.undoBox button{flex:none}.listCount{margin:9px 0 0}.listCount button{min-height:32px;font-size:13px}
+.allHeading{font-size:17px;font-weight:650;padding:8px 4px}
+@media(max-width:365px){.captureRow{grid-template-columns:minmax(0,1fr) 56px}.captureRow .amountBox{padding:6px 9px}.captureRow .amountBox input{font-size:23px}.personRow:has(.choosePerson){flex-wrap:wrap}.choosePerson{min-width:105px}}
