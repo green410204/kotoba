@@ -23,7 +23,7 @@ export function stockPages({esc,btn,field,select,whole,signed,rows,kitty,icon}){
         <div class="stockOps"><small>成本占比 ${fmt(percent)}%</small>${btn('buyMore','加碼',p.symbol,'flat')}${btn('sellSome','賣出',p.symbol,'flat')}</div>
       </div>`;
     }).join('');
-    return header+tabs+missing+(showTrades?
+    return header+tabs+(!showTrades?`<div class="spread"><small>已有持股清單？</small>${btn('openings','一次補登多檔','','flat')}</div>`:'')+missing+(showTrades?
       `<section><h2>全部交易</h2>${all.length?rows(all):'<div class="empty">還沒有股票交易</div>'}</section>`:
       `<section>${list||`<div class="empty firstStock">${icon('stocks')}<h3>目前沒有持股</h3><p>補登已持有的股票，不會再扣帳戶餘額。</p>${btn('trade','新增原有持股','opening','soft')}</div>`}</section>
       <small class="bookNote">依交割金額計算移動平均成本。賣出時計算損益，未連結即時股價。</small>`);

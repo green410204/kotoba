@@ -1,4 +1,5 @@
-import {stockPages} from './stock-view.js?v=7.2';
+import {openingPage,previewOpenings,saveOpenings} from './positions.js?v=7.2.1';
+import {stockPages} from './stock-view.js?v=7.2.1';
 import {portfolio,stockTitle,trades,investmentChange,incomeSources} from './invest.js?v=7.2';
 import {state as S,start,write,history,warning,restore,broken} from './store.js?v=7.2';
 import {preferredAccount,defaults,types,fmt,cents,today,id,clone,check,points,inflow,pay,balance,cost,totals,okMoney,same,normalize,applyEntry,invCode,matches,validDay} from './ledger.js?v=7.2';
@@ -435,7 +436,7 @@ function settings(){
     ${btn('recovery',`<span class="prefIcon">${icon('undo')}</span><span>找回紀錄<small>回收區與歷史快照</small></span>${icon('next')}`,'','prefRow')}
     </section>
     ${S.inbox.length?`<section><h2>舊版待確認紀錄</h2>${S.inbox.map(r=>btn('review',esc(r.note||r.date)+' · '+fmt(r.amount),r.id,'full')).join('')}</section>`:''}
-    <div class="foot">LITTLE DAYS　·　7.2　｜　本機帳本 · ${S.entries.length} 筆</div>`;
+    <div class="foot">LITTLE DAYS　·　7.2.1　｜　本機帳本 · ${S.entries.length} 筆</div>`;
 }
 function categories(){
   return `<section><div class="spread"><h2>支出分類</h2>${btn('category','＋ 新增分類','','flat')}</div>
@@ -466,13 +467,13 @@ function backupSettings(){
       ${field('user','WebDAV 使用者名稱','','autocomplete="off"')+field('secret','WebDAV 應用程式密碼','','type="password" autocomplete="off"')}
       ${hint('只連線到你信任的私人伺服器。採整本取代，不自動合併，請先下載最新版本再修改。帳密不寫入帳本。')}
       <div class="actions">${btn('pull','從雲端還原')}${btn('push','上傳加密帳本','','soft')}</div></details></section>
-    <div class="foot">LITTLE DAYS　·　7.2　｜　本機帳本</div>`;
+    <div class="foot">LITTLE DAYS　·　7.2.1　｜　本機帳本</div>`;
 }
 function draw(){
   $('#warning').hidden=!warning;$('#warning').textContent=warning;
-  document.querySelectorAll('nav button').forEach(b=>{b.classList.toggle('active',b.dataset.key===(page==='recovery'?'records':Object.hasOwn(preferences,page)?'settings':page));b.setAttribute('aria-current',b.classList.contains('active')?'page':'false')});
+  document.querySelectorAll('nav button').forEach(b=>{b.classList.toggle('active',b.dataset.key===(page==='openings'?'stocks':page==='recovery'?'records':Object.hasOwn(preferences,page)?'settings':page));b.setAttribute('aria-current',b.classList.contains('active')?'page':'false')});
   view.innerHTML=Object.hasOwn(preferences,page)?preferencePage():
-    ({home,records,recovery,stocks:()=>stocks(S,bookTab==='all'),settings,add:addPage})[page]();
+    ({home,records,recovery,openings:()=>openingPage({btn,field}),stocks:()=>stocks(S,bookTab==='all'),settings,add:addPage})[page]();
   if(page==='add')updateStockQuote();
 }
 function go(p){page=p;draw();window.scrollTo(0,0)}
@@ -680,6 +681,11 @@ async function action(k,x){
       if(x==='add'&&!form)return edit('expense');
       return go(x);
     case 'pref':if(Object.hasOwn(preferences,x))return go(x);return;
+    case 'openings':return go('openings');
+    case 'saveOpenings':{
+      const count=await saveOpenings(S,write,esc);
+      bookTab='held';go('stocks');return toast('已補登 '+count+' 檔持股，帳戶餘額不變');
+    }
     case 'trade':return tradeForm(x);
     case 'buyMore':return tradeForm('buy',x);
     case 'sellSome':return tradeForm('sell',x);
@@ -774,6 +780,7 @@ document.addEventListener('click',e=>{
 });
 view.addEventListener('input',e=>{
   const el=e.target;
+  if(el.id==='holdingsText')return previewOpenings(S,esc);
   if(el.id==='search'){term=el.value;$('#rows').innerHTML=filtered()}
   if(page!=='add'||el.type==='file'||el.type==='checkbox'||el.tagName==='SELECT')return;
   readForm();
@@ -830,8 +837,16 @@ view.addEventListener('change',e=>{
   readForm();
 });
 await start(()=>{
-  if(page==='add'){readForm();toast('其他分頁已更新，已保留目前輸入內容。')}
+  if(page==='openings'){previewOpenings(S,esc);toast('帳本已變更，已重新檢查重複代號。')}
+  else if(page==='add'){readForm();toast('其他分頁已更新，已保留目前輸入內容。')}
   else if(page==='settings'||Object.hasOwn(preferences,page)){toast('帳本已更新，請重新開啟設定查看最新快照。')}
   else {quick=null;draw()}
 });
+// 網址只控制開啟哪一頁，不能從網址帶入或自動寫入持股。
+const launchURL=new URL(location.href);
+if(launchURL.searchParams.get('open')==='holdings'){
+  launchURL.searchParams.delete('open');
+  window.history.replaceState(null,'',launchURL.pathname+launchURL.search+launchURL.hash);
+  page='openings';
+}
 draw();
