@@ -9,22 +9,23 @@
   <meta name="apple-mobile-web-app-title" content="小日子">
   <meta name="robots" content="noindex,nofollow">
   <title>小日子帳本 · Little Days</title>
-  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
-  <link rel="icon" href="./cat.webp">
-  <link rel="manifest" href="./manifest.webmanifest?v=7.2">
-  <link rel="stylesheet" href="./styles.css?v=7.2">
+  <link rel="apple-touch-icon" href="./kitty-01.png">
+  <link rel="icon" href="./kitty-01.png">
+  <link rel="manifest" href="./manifest.webmanifest?v=7.3">
+  <link rel="stylesheet" href="./styles.css?v=7.3">
 </head>
 <body>
   <main>
     <header>
-      <div class="brand"><img src="./cat.webp" alt="" width="50" height="50"><div><span>LITTLE DAYS</span><h1>小日子帳本</h1></div></div>
+      <div class="brand"><button type="button" class="logoButton" data-do="openLogos" aria-label="更換貓咪圖示" aria-haspopup="dialog"><img src="./kitty-01.png" data-default="01" alt="" width="50" height="50"></button><div><span>LITTLE DAYS</span><h1>小日子帳本</h1></div></div>
     </header>
     <div role="alert" id="warning" hidden></div>
     <div id="view"><section>正在開啟本機帳本…</section></div>
   </main>
+  <dialog id="logoPicker" aria-labelledby="logoHeading"></dialog>
   <nav aria-label="帳本選單"></nav>
   <div id="toast" role="status" aria-live="polite" hidden></div>
   <noscript>請開啟 JavaScript 以使用本機帳本。</noscript>
-  <script type="module" src="./app.js?v=7.2.2"></script>
+  <script type="module" src="./app.js?v=7.3"></script>
 </body>
 </html>

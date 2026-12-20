@@ -143,3 +143,31 @@ dialog{padding:10px;border:0;border-radius:15px;max-width:min(96vw,740px);max-he
 .entry .calc{margin:6px 0;min-height:30px}.calc button{min-height:33px;padding:4px}
 .amountLabel{font-size:14px;font-weight:600;margin-top:8px}.amountLabel+.captureRow{margin-top:6px}
 @media(max-width:355px){.stockSummary .little{width:68px}.tradeActions button,.stockModes button{font-size:12px}.prefRow{gap:9px}.holding small{font-size:12px}}
+
+/* 分類置於金額前。小螢幕每列四格，寬螢幕可一列容納六個。 */
+.categoryTitle{font-size:14px;font-weight:650;margin:10px 0 7px}
+.categoryGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;align-items:start}
+.categoryTile{position:relative;aspect-ratio:1/1;width:100%;min-height:0;flex-direction:column;gap:5px;padding:0;border:0;border-radius:15px;color:var(--ink);background:var(--tile);font-size:13px;font-weight:570}
+.categoryTile.honey{--tile:#fbefda;--pen:#94641d}
+.categoryTile.rose{--tile:#faeae4;--pen:#ac5849}
+.categoryTile.blue{--tile:#e8eff3;--pen:#4b7287}
+.categoryTile.leaf{--tile:#e9f0e3;--pen:#52754c}
+.categoryTile.plum{--tile:#f1ebf5;--pen:#785e8a}
+.categoryTile.grey{--tile:#f1eee7;--pen:#716b5f}
+.categoryTile svg{color:var(--pen);width:25px;height:25px;stroke-width:1.65}
+.categoryTile span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:1.22;max-width:94%}
+.categoryTile[aria-pressed="true"]{--tile:var(--green);--pen:white;color:white;font-weight:650}
+.categoryTile[aria-pressed="true"]::after{content:'';position:absolute;top:8px;right:7px;width:7px;height:3px;transform:rotate(-45deg);border:solid currentColor;border-width:0 0 1.8px 1.8px}
+@media(max-width:380px){.categoryGrid{gap:6px}.categoryTile{font-size:12px;gap:4px;border-radius:13px}.categoryTile svg{width:22px;height:22px}}
+@media(min-width:520px){.categoryGrid{grid-template-columns:repeat(6,minmax(0,1fr))}}
+/* 圖示選擇器使用原生對話框，支援鍵盤焦點、取消及較短的手機螢幕。 */
+.logoButton{border:0;padding:0;border-radius:20%;background:none}
+.logoButton img{display:block;border-radius:20%}
+#logoPicker{width:min(94vw,404px);padding:12px 18px 17px;background:var(--white);color:var(--ink);border-radius:24px;max-height:92vh;max-height:92dvh;overscroll-behavior:contain}
+.logoGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:4px}
+.logoGrid button{min-height:0;background:transparent;border:2px solid transparent;padding:5px;flex-direction:column;gap:4px;font-size:12px;font-weight:570;white-space:nowrap;border-radius:18px}
+.logoGrid img{width:min(100%,11.6vh);height:auto;aspect-ratio:1;border-radius:20%}
+.logoGrid [aria-pressed="true"]{color:var(--green);border-color:var(--green);background:var(--light)}
+#logoPicker .help{font-size:12px;line-height:1.5}
+@media(max-width:360px){#logoPicker{padding-inline:12px}.logoGrid{gap:4px}.logoGrid button{font-size:11px;padding:4px}}
+
