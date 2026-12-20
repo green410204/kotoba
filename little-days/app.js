@@ -1,7 +1,7 @@
 import {openingPage,previewOpenings,saveOpenings} from './positions.js?v=7.2.1';
 import {stockPages} from './stock-view.js?v=7.2.1';
 import {portfolio,stockTitle,trades,investmentChange,incomeSources} from './invest.js?v=7.2';
-import {state as S,start,write,history,warning,restore,broken} from './store.js?v=7.2';
+import {state as S,start,write,history,warning,restore,broken} from './store.js?v=7.2.2';
 import {preferredAccount,defaults,types,fmt,cents,today,id,clone,check,points,inflow,pay,balance,cost,totals,okMoney,same,normalize,applyEntry,invCode,matches,validDay} from './ledger.js?v=7.2';
 import {recoverable,moveToBin,restoreItem,movements} from './safeguards.js?v=7.2';
 import {flow,personLabel,shared,settlement,calcShares,percent,mood,lineAccount,outstanding} from './sharing.js?v=7.2';
@@ -436,7 +436,7 @@ function settings(){
     ${btn('recovery',`<span class="prefIcon">${icon('undo')}</span><span>找回紀錄<small>回收區與歷史快照</small></span>${icon('next')}`,'','prefRow')}
     </section>
     ${S.inbox.length?`<section><h2>舊版待確認紀錄</h2>${S.inbox.map(r=>btn('review',esc(r.note||r.date)+' · '+fmt(r.amount),r.id,'full')).join('')}</section>`:''}
-    <div class="foot">LITTLE DAYS　·　7.2.1　｜　本機帳本 · ${S.entries.length} 筆</div>`;
+    <div class="foot">LITTLE DAYS　·　7.2.2　｜　本機帳本 · ${S.entries.length} 筆</div>`;
 }
 function categories(){
   return `<section><div class="spread"><h2>支出分類</h2>${btn('category','＋ 新增分類','','flat')}</div>
@@ -467,10 +467,14 @@ function backupSettings(){
       ${field('user','WebDAV 使用者名稱','','autocomplete="off"')+field('secret','WebDAV 應用程式密碼','','type="password" autocomplete="off"')}
       ${hint('只連線到你信任的私人伺服器。採整本取代，不自動合併，請先下載最新版本再修改。帳密不寫入帳本。')}
       <div class="actions">${btn('pull','從雲端還原')}${btn('push','上傳加密帳本','','soft')}</div></details></section>
-    <div class="foot">LITTLE DAYS　·　7.2.1　｜　本機帳本</div>`;
+    <div class="foot">LITTLE DAYS　·　7.2.2　｜　本機帳本</div>`;
+}
+// 連線狀態只更新提示列，避免重建整份表單而影響輸入中的內容。
+function showWarning(){
+  $('#warning').hidden=!warning;$('#warning').textContent=warning;
 }
 function draw(){
-  $('#warning').hidden=!warning;$('#warning').textContent=warning;
+  showWarning();
   document.querySelectorAll('nav button').forEach(b=>{b.classList.toggle('active',b.dataset.key===(page==='openings'?'stocks':page==='recovery'?'records':Object.hasOwn(preferences,page)?'settings':page));b.setAttribute('aria-current',b.classList.contains('active')?'page':'false')});
   view.innerHTML=Object.hasOwn(preferences,page)?preferencePage():
     ({home,records,recovery,openings:()=>openingPage({btn,field}),stocks:()=>stocks(S,bookTab==='all'),settings,add:addPage})[page]();
@@ -841,7 +845,7 @@ await start(()=>{
   else if(page==='add'){readForm();toast('其他分頁已更新，已保留目前輸入內容。')}
   else if(page==='settings'||Object.hasOwn(preferences,page)){toast('帳本已更新，請重新開啟設定查看最新快照。')}
   else {quick=null;draw()}
-});
+},showWarning);
 // 網址只控制開啟哪一頁，不能從網址帶入或自動寫入持股。
 const launchURL=new URL(location.href);
 if(launchURL.searchParams.get('open')==='holdings'){

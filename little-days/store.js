@@ -1,15 +1,63 @@
 // IndexedDB 的讀寫交易會跨分頁排序。讀取、套用單次變更、保存舊版在同一個交易內完成。
 import {normalize,check,id,fresh,clone,same} from './ledger.js?v=7.2';
 const key='littleDaysV3', old='littleDaysPrevious';
-let db,channel;
+let db,channel,opening,hadLedger=false;
 export let warning='', history=[], broken='',state=fresh();
-function open(){
-  return new Promise((ok,bad)=>{
-    const q=indexedDB.open('little-days-ledger',1);
-    q.onupgradeneeded=()=>q.result.createObjectStore('data');
-    q.onsuccess=()=>ok(q.result); q.onerror=()=>bad(q.error);
-  });
+const offline='本機帳本連線中斷，這次操作未完成。請保留畫面，稍後再試，不要清除網站資料。';
+const startupIssue='暫時無法讀取本機帳本。請先核對原紀錄，回到頁面時會再連線。';
+const missing='重新連線後找不到原本的帳本。已停止寫入，請先到設定備份現有資料。';
+const invalid=e=>e?.name==='InvalidStateError'||/connection (?:is )?(?:clos|lost)|connection to indexed database server lost/i.test(e?.message||'');
+function release(handle){
+  // 延遲抵達的 close 事件不可清除本分頁喚醒後新建的連線。
+  if(db===handle)db=null;
+  try{handle.close()}catch{}
 }
+// 回到前景可能連續收到 focus、pageshow、visibilitychange。同一時間只開一條連線。
+function connect(){
+  if(db)return Promise.resolve(db);
+  if(opening)return opening;
+  opening=new Promise((ok,bad)=>{
+    const q=indexedDB.open('little-days-ledger',1);
+    let expired=false;
+    const timer=setTimeout(()=>{expired=true;bad(new Error(offline))},12000);
+    q.onupgradeneeded=()=>{
+      if(expired){q.transaction.abort();return}
+      q.result.createObjectStore('data');
+    };
+    q.onerror=()=>{clearTimeout(timer);bad(new Error(offline))};
+    q.onsuccess=()=>{
+      clearTimeout(timer);
+      const handle=q.result;
+      if(expired){handle.close();return}
+      handle.onclose=()=>{if(db===handle)db=null};
+      handle.onversionchange=()=>release(handle);
+      db=handle;ok(handle);
+    };
+  }).catch(()=>{throw new Error(offline)}).finally(()=>{opening=null});
+  return opening;
+}
+// 僅在瀏覽器尚未建立交易就拒絕時重連一次。開始讀寫後絕不自動重播。
+// 交易建立和第一個請求在同一段同步程式內，避免等待時交易失效。
+async function transact(mode,begin){
+  for(let attempt=0;attempt<2;attempt++){
+    const handle=await connect();
+    let tx;
+    try{tx=handle.transaction('data',mode)}
+    catch(e){
+      if(!invalid(e))throw new Error('本機帳本暫時無法讀寫，請保留畫面並核對資料。');
+      release(handle);
+      if(attempt===1)throw new Error(offline);
+      continue;
+    }
+    return new Promise((ok,bad)=>begin(tx,ok,bad));
+  }
+}
+function aborted(tx){
+  if(tx.error?.name==='QuotaExceededError')return new Error('裝置空間不足，這次未儲存。請保留畫面並騰出空間。');
+  release(tx.db);
+  return new Error(offline);
+}
+
 function fallback(){
   const raw=localStorage.getItem(key),prev=localStorage.getItem(old);
   let s,prior;
@@ -38,45 +86,70 @@ function expand(pack){
   return {state:pack.state,history:pack.history};
 }
 function readPack(){
-  return new Promise((ok,bad)=>{
-    const req=db.transaction('data').objectStore('data').get('ledger');
-    req.onsuccess=()=>ok(expand(req.result));req.onerror=()=>bad(req.error);
+  return transact('readonly',(tx,ok,bad)=>{
+    const req=tx.objectStore('data').get('ledger');
+    tx.onabort=()=>bad(aborted(tx));
+    tx.oncomplete=()=>{
+      try{
+        check(req.result||!hadLedger,missing);
+        const p=expand(req.result);
+        if(p)hadLedger=true;
+        ok(p);
+      }catch(e){bad(e)}
+    };
   });
 }
 function accept(pack){
   state=normalize(pack.state);history=pack.history||[];
 }
-export async function start(onChange){
+export async function start(onChange,notify=()=>{}){
   try{
-    db=await open();
     // 未曾儲存的新帳本保持空白，不以示範交易填入。舊版主資料與快照均予以保留。
     const local=await readPack()||fallback();
     accept(local);
-    if('BroadcastChannel' in window){
-      channel=new BroadcastChannel('little-days-ledger');
-      channel.onmessage=()=>refresh(onChange);
-    }
-    window.addEventListener('pageshow',()=>refresh(onChange));
-    window.addEventListener('focus',()=>refresh(onChange));
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh(onChange)});
   }catch(e){
-    db=null;warning='目前無法開啟本機資料庫，已停止寫入。請以一般瀏覽模式重新開啟。';
     try{accept(fallback())}catch{}
+    warning=startupIssue;
   }
+  // 即使首次開啟失敗也要監聽前景事件。跨分頁通知失敗不影響帳本儲存。
+  if('BroadcastChannel' in window)try{
+    channel=new BroadcastChannel('little-days-ledger');
+    channel.onmessage=()=>refresh(onChange,notify);
+  }catch{}
+
+  window.addEventListener('pageshow',()=>refresh(onChange,notify));
+  window.addEventListener('focus',()=>refresh(onChange,notify));
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh(onChange,notify)});
 }
-async function refresh(fn){
+// 讀取中若再收到更新通知，最後再核對一次，避免漏掉另一分頁剛完成的寫入。
+let refreshing=false,refreshAgain=false;
+async function refresh(fn,notify){
+  if(refreshing){refreshAgain=true;return}
+  refreshing=true;
   try{
-    const p=await readPack();
-    if(p&&p.state.version!==state.version){accept(p);fn()}
-  }catch{warning='暫時無法更新此分頁，請重新開啟。'}
+    do{
+      refreshAgain=false;
+      const prior=warning,firstRead=!hadLedger;
+      const p=await readPack();
+      const changed=p&&(firstRead||p.state.version!==state.version);
+      if(changed)accept(p);
+      if([offline,missing,startupIssue].includes(warning))warning='';
+      if(changed)fn();
+      if(prior!==warning)notify();
+    }while(refreshAgain);
+  }catch(e){
+    warning=e.message===missing?missing:offline;
+    notify();
+  }finally{refreshing=false}
 }
 export async function write(action,replace=false,removeId=null){
-  check(db,'資料庫未開啟，未儲存。請確認瀏覽器允許網站儲存資料。');
-  const pack=await new Promise((ok,bad)=>{
-    const tx=db.transaction('data','readwrite'),store=tx.objectStore('data'),q=store.get('ledger');
+  const pack=await transact('readwrite',(tx,ok,bad)=>{
+    const store=tx.objectStore('data'),q=store.get('ledger');
     let next,fail;
     q.onsuccess=()=>{
       try{
+        // 若原本已讀過帳本，重連後意外讀到空值，不可用缺少照片的副本覆寫。
+        check(q.result||!hadLedger,missing);
         const p=expand(q.result)||fallback(),current=normalize(p.state);
         check(!p.blocked||replace,'原帳本無法讀取，請先到設定還原備份。');
         const copy=clone(current);
@@ -93,12 +166,16 @@ export async function write(action,replace=false,removeId=null){
         s.version=id();s.savedAt=new Date().toISOString();
         next={state:s,history:[current,...p.history].slice(0,10)};
         store.put(packPhotos(next),'ledger');
-      }catch(e){fail=e;tx.abort()}
+      }catch(e){
+        fail=invalid(e)?new Error(offline):e;
+        try{tx.abort()}catch{} // 資料庫已中止的交易仍由 onabort 統一回報。
+      }
     };
-    tx.oncomplete=()=>ok(next);
-    tx.onabort=()=>bad(fail||new Error('儲存失敗，變更已取消。請先確認裝置可用空間並匯出備份。'));
+    tx.oncomplete=()=>{hadLedger=true;ok(next)};
+    tx.onabort=()=>bad(fail||aborted(tx));
   });
-  accept(pack);warning='';channel?.postMessage('saved');
+  accept(pack);warning='';
+  try{channel?.postMessage('saved')}catch{}
   // 本機鏡像供舊版升級及緊急救援。鏡像額度不足不會撤銷已提交的帳本。
   try{
     if(broken&&!localStorage.getItem('littleDaysDamaged'))localStorage.setItem('littleDaysDamaged',broken);
