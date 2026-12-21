@@ -1,5 +1,5 @@
 import {portfolio,incomeSources} from './invest.js?v=7.2';
-import {flow,validateShares,validateLinks,shared} from './sharing.js?v=7.2';
+import {flow,validateShares,validateLinks,shared,shareChanges} from './sharing.js?v=7.4';
 // 欄位名稱沿用原帳本。金額輸入以元顯示，運算一律使用整數分，點數限整點。
 export const defaults=['中信 LINE Pay 金融卡','國泰・日常花費','國泰・大額支出','國泰・存款＋股票','國泰・緊急預備金','CUBE 信用卡','LINE 錢包','現金','LINE POINTS','小樹點'];
 export const types={expense:'支出',stock:'股票',advance:'代墊',payback:'已還款',redeem:'點數折抵',income:'收入',repay:'收回代墊／分帳',refund:'消費退款',reward:'回饋入點',transfer:'轉帳'};
@@ -24,14 +24,16 @@ export function preferredAccount(s,cat){
   return choices.includes(name)?name:choices[0]||'';
 }
 export const balance=(s,a)=>a.opening===null&&a.kind!=='credit'?null:(cents(a.opening)+s.entries.reduce((v,e)=>v+flow(e,a.name),0))/100;
-export const cost=e=>shared(e)?cents(e.own):e.type==='expense'?cents(e.amount):e.type==='refund'?-cents(e.amount):0;
+export const cost=(e,changes)=>shared(e)?cents(e.own)+(changes?.get(e.id)||0):e.type==='expense'?cents(e.amount):e.type==='refund'?-cents(e.amount):0;
 export const inflow=t=>['income','reward','refund','repay'].includes(t);
 export const points=t=>['reward','redeem'].includes(t);
 export const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-export function totals(entries){
+// 依原消費日期統計分帳差額。收款跨月時，銀行餘額仍以實收日為準。
+export function totals(entries,book=entries){
+  const changes=shareChanges(book);
   const sums={net:0,income:0,earned:0,used:0,cats:new Map()};
   for(const e of entries){
-    const n=cost(e),k=e.cat||'未分類';
+    const n=cost(e,changes),k=e.cat||'未分類';
     sums.net+=n;
     if(n)sums.cats.set(k,(sums.cats.get(k)||0)+n);
     if(e.type==='income')sums.income+=cents(e.amount);
@@ -45,8 +47,11 @@ export function totals(entries){
 export function normalize(raw){
   const s=clone(raw);
   check(s&&Array.isArray(s.entries)&&s.accounts?.length&&Array.isArray(s.accounts)&&Array.isArray(s.cats)&&s.cats.length,'這份檔案缺少帳戶、分類或交易。');
-  check(!s.schemaVersion||s.schemaVersion<=5,'這份備份來自較新的版本，請先更新。');
-  s.rules??={}; s.checks??={}; s.inbox??=[]; s.schemaVersion=5;s.removed??=[];
+  check(!s.schemaVersion||s.schemaVersion<=6,'這份備份來自較新的版本，請先更新。');
+  s.rules??={}; s.checks??={}; s.inbox??=[]; s.removed??=[];
+  // 有新式分帳紀錄才升級，防止舊分頁忽略調整後的尾差或取消手動金額。
+  const revised=e=>e?.applied!=null||e?.split==='equal'&&(e.precision!=null||e.people?.some(p=>p.fixed));
+  s.schemaVersion=s.schemaVersion===6||s.entries.some(revised)||Array.isArray(s.removed)&&s.removed.some(r=>revised(r?.entry))?6:5;
   check(Array.isArray(s.removed)&&s.removed.every(r=>r?.entry&&typeof r.entry.id==='string'&&validDay(r.entry.date)&&okMoney(r.entry.amount)&&Number.isInteger(r.index)),'回收區資料不完整，未更動帳本。');
   s.pet??={name:'小米',budget:0,limit:20};
   check(typeof s.pet.name==='string'&&s.pet.name.trim()&&okMoney(s.pet.budget)&&s.pet.budget>=0&&Number.isInteger(s.pet.limit)&&s.pet.limit>=1&&s.pet.limit<=99,'請檢查貓咪名稱、每月預算與提醒比例。');

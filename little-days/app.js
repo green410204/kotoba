@@ -3,12 +3,12 @@ import {openLogos,saveLogo} from './logos.js?v=7.3';
 import {openingPage,previewOpenings,saveOpenings} from './positions.js?v=7.2.1';
 import {stockPages} from './stock-view.js?v=7.2.1';
 import {portfolio,stockTitle,trades,investmentChange,incomeSources} from './invest.js?v=7.2';
-import {state as S,start,write,history,warning,restore,broken} from './store.js?v=7.2.2';
-import {preferredAccount,defaults,types,fmt,cents,today,id,clone,check,points,inflow,pay,balance,cost,totals,okMoney,same,normalize,applyEntry,invCode,matches,validDay} from './ledger.js?v=7.2';
-import {recoverable,moveToBin,restoreItem,movements} from './safeguards.js?v=7.2';
-import {flow,personLabel,shared,settlement,calcShares,percent,mood,lineAccount,outstanding} from './sharing.js?v=7.2';
+import {state as S,start,write,history,warning,restore,broken} from './store.js?v=7.4';
+import {preferredAccount,defaults,types,fmt,cents,today,id,clone,check,points,inflow,pay,balance,cost,totals,okMoney,same,normalize,applyEntry,invCode,matches,validDay} from './ledger.js?v=7.4';
+import {recoverable,moveToBin,restoreItem,movements} from './safeguards.js?v=7.4';
+import {flow,personLabel,shared,settlement,calcShares,percent,mood,lineAccount,outstanding,difference,shareChanges,applied} from './sharing.js?v=7.4';
 import {receiptText,compact} from './receipt.js?v=7.2';
-import {seal,unpack,sync} from './backup.js?v=7.2';
+import {seal,unpack,sync} from './backup.js?v=7.4';
 const $=sel=>document.querySelector(sel),v=name=>$('#'+name)?.value??'',view=$('#view');
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const iconPaths={
@@ -145,7 +145,7 @@ function shift(n){
 }
 const visible=()=>S.entries.filter(e=>e.date.startsWith(annual?month.slice(0,4):month)).reverse().sort(sortDate);
 function chart(es){
-  const ms=Array.from({length:12},(_,i)=>[pad(i+1),totals(es.filter(x=>Number(x.date.slice(5,7))===i+1)).net]);
+  const ms=Array.from({length:12},(_,i)=>[pad(i+1),totals(es.filter(x=>Number(x.date.slice(5,7))===i+1),S.entries).net]);
   const max=Math.max(1,...ms.map(x=>Math.abs(x[1])));
   return `<section><h2>各月淨支出</h2><div class="chart">${ms.map(([k,n])=>btn('month','<i style="height:'+Math.abs(n)/max*80+'%;'+(n<0?'background:#ce936e':'')+'"></i>'+Number(k),k,month.endsWith(k)?'active':'')).join('')}</div>
     <details><summary>查看每月金額</summary>${ms.map(([m,n])=>`<div class="line"><span>${Number(m)} 月</span><b>${whole(n)} 元</b></div>`).join('')}</details></section>`;
@@ -175,7 +175,7 @@ function reminders(){
       return `<div class="due"><div class="spread"><div><b>${esc(p.name)} · ${whole(p.left)} 元</b><small>${p.e.date.slice(5).replace('-','/')}　${esc(p.e.note||p.e.cat||'未命名')} · ${p.e.type==='advance'?'代墊':'分帳'}</small></div>
       <button data-do="quick" data-key="${i}" role="checkbox" aria-checked="${active}" class="paidCheck ${active?'selected':''}"><i>${active?'✓':''}</i>${incoming?'已收款':'已還款'}</button></div>
       ${active?`<div class="collect">${select('quickAccount',incoming?'入帳帳戶':'付款帳戶',pay(S,'cash'),p.e.from)}
-      <div class="spread">${btn('partial','部分金額或拍照',i,'flat')}${btn('settle','確認'+(incoming?'收款':'還款'),i,'primary')}</div></div>`:''}</div>`;
+      <div class="spread">${btn('partial','改金額／附照片',i,'flat')}${btn('settle','確認'+(incoming?'收款':'還款'),i,'primary')}</div></div>`:''}</div>`;
     }).join('')}`;
   }).join('')}</section>`;
 }
@@ -211,19 +211,20 @@ function filtered(){
 }
 function rows(entries){
   if(!entries.length)return '<div class="empty">這段期間還沒有符合的紀錄</div>';
+  const changes=shareChanges(S.entries);
   return entries.map(e=>{
     const stock=e.type==='stock',opening=stock&&e.trade==='opening',incoming=inflow(e.type)||stock&&e.trade==='sell',kind=stock?trades[e.trade]:isCard(e)?'繳卡費':e.split?'分帳':types[e.type];
     const detail=[e.date.slice(5).replace('-','/'),kind,stock?(e.qty?fmt(e.qty)+' 股':'待補股數'):e.type==='advance'?'':e.cat,e.tags].filter(Boolean).join(' · ');
     const paid=[e.from,e.to].filter(Boolean).join(' → ');
-    const extras=[stock?'不列入生活收支':'',e.type==='income'&&e.incomeSource?e.note:'',isCard(e)?'付款帳戶已扣款':'',...((e.people||[]).map(p=>personLabel(e.people,p))),e.line?'折抵 '+e.line+' 點':'',e.photo?'附照片':'',e.items?.length?e.items.length+' 項':'',e.adjust?'卡帳調整 '+fmt(e.adjust)+' 元':''].filter(Boolean).join(' · ');
+    const extras=[settledDescription(e),stock?'不列入生活收支':'',e.type==='income'&&e.incomeSource?e.note:'',isCard(e)?'付款帳戶已扣款':'',...((e.people||[]).map(p=>personLabel(e.people,p))),e.line?'折抵 '+e.line+' 點':'',e.photo?'附照片':'',e.items?.length?e.items.length+' 項':'',e.adjust?'卡帳調整 '+fmt(e.adjust)+' 元':''].filter(Boolean).join(' · ');
     return btn('edit',`<div><b>${esc(isCard(e)?e.note||kind:displayName(e))}</b><small>${esc(detail)}</small><small>${esc(paid)}${e.invoice?' · '+esc(e.invoice):''}</small>
       ${extras?'<small class="green">'+esc(extras)+'</small>':''}</div>
-      <div class="num ${incoming?'green':''}"><strong>${opening?'成本 ':incoming?'+':isCard(e)?'−':e.type==='transfer'||shared(e)?'':'−'}${fmt(e.amount)}${points(e.type)?' 點':''}</strong>${shared(e)?'<small>自付 '+fmt(e.own)+'</small>':''}</div>`,e.id,'line record');
+      <div class="num ${incoming?'green':''}"><strong>${opening?'成本 ':incoming?'+':isCard(e)?'−':e.type==='transfer'||shared(e)?'':'−'}${fmt(e.amount)}${points(e.type)?' 點':''}</strong>${shared(e)?'<small>自付 '+whole(cost(e,changes))+'</small>':''}</div>`,e.id,'line record');
   }).join('');
 }
 
 function home(){
-  const es=visible(),t=totals(es),cats=[...t.cats].sort((a,b)=>b[1]-a[1]),total=cats.reduce((n,[,v])=>n+Math.max(0,v),0);
+  const es=visible(),t=totals(es,S.entries),cats=[...t.cats].sort((a,b)=>b[1]-a[1]),total=cats.reduce((n,[,v])=>n+Math.max(0,v),0);
   const colors=['#789675','#d59b71','#c7ae65','#8b9ba3','#b99eaf','#a99d87','#879d94'];
   const distribution=cats.length?`<div class="bar">${cats.map(([,n],i)=>n>0?`<i style="background:${colors[i%7]};flex:${n}"></i>`:'').join('')}</div>${cats.map(([k,n],i)=>`<div class="category"><i class="dot" style="background:${colors[i%7]}"></i>${esc(k)}<b>${whole(n)}</b><small>${n>0?Math.round(n/total*100)+'%':'退款'}</small></div>`).join('')}`:
     `<div class="empty"><p>這${annual?'一年的':'個月的'}消費會依分類顯示在這裡</p>${btn('new','記一筆支出','expense','soft')}</div>`;
@@ -281,6 +282,12 @@ function edit(t,e=null,r=null){
     form.incomeSource=/薪資|薪水|月薪/.test(src.note||'')?'薪資收入':'其他';
   }
   if(!form.people?.length)form.people=[newPerson()];
+  // 讀回手動調整的金額；「分別付帳」另用自己的欄位，不會覆蓋均分時的修改。
+  if(equalMode(form))for(const p of form.people){
+    if(p.fixed)p.equalAmount=String(p.amount);
+    delete p.fixed;
+  }
+  if(settlement(form))form.closeShort=difference(form)<0;
   if(!form.payer)form.payer='me';
   if(src?.line)form.amount=(cents(src.amount)+cents(src.line))/100;
   if(src?.adjust)form.statement=(cents(src.amount)+cents(src.adjust))/100;
@@ -295,7 +302,7 @@ function readForm(){
       p.custom=v('pchoice'+i)==='其他';
       p.name=p.custom?(v('pname'+i).trim()||'其他'):v('pchoice'+i);
     }
-    if($('#pamt'+i))p.amount=v('pamt'+i);
+    if(!equalMode(form)&&$('#pamt'+i))p.amount=v('pamt'+i);
   });
   form.items.forEach((row,i)=>{
     if($('#item'+i))row.name=v('item'+i);
@@ -309,21 +316,73 @@ function switchType(t){
   const next=perType[t]||blank(t);
   for(const k of ['id','date','amount','note','tags','invoice','source','items','photo','receipt'])next[k]=form[k];
   if(t==='expense'&&!perType[t])next.from=preferredAccount(S,next.cat);
-  form=next;cardOverride=!!form.statement;draw();
+  form=next;delete form.ownDraft;cardOverride=!!form.statement;draw();
 }
+// 平均分帳上的金額都可以改。改自己的金額時，只讓最後一位吸收差額，其他人維持原金額。
+const equalMode=f=>f.type==='expense'&&f.split==='equal';
+const shareValue=(p,value)=>p.equalAmount??(p.fixed?p.amount:value);
+const previewTotal=f=>Number.isSafeInteger(net(f))&&net(f)>0?net(f):0;
+function choosePrecision(f,unit){
+  f.precision=unit;
+  delete f.ownDraft;
+  for(const p of f.people){delete p.equalAmount;delete p.fixed}
+}
+function equalControls(f,shares){
+  const selected=f.precision||((previewTotal(f)%100)?'cent':'whole');
+  const modified=shares.people.some(p=>p.fixed);
+  return `<div class="shareTools">
+    <div class="spread"><small>重新均分</small>
+      <div class="actions">${btn('redivide','整元','whole',!modified&&selected==='whole'?'selected':'')}${btn('redivide','小數兩位','cent',!modified&&selected==='cent'?'selected':'')}</div></div>
+    <small>修改對方的金額，會調整我的分攤。修改我的金額，會調整最後一位的分攤。</small>
+    <label class="ownShare">我負擔（元）<input id="myShare" inputmode="decimal" placeholder="0" value="${esc(f.ownDraft??shares.own)}"></label>
+    </div>`;
+}
+function readShareInput(el){
+  const f=form;
+  if(!equalMode(f))return;
+  if(el.id.startsWith('pamt')){
+    delete f.ownDraft;
+    f.people[Number(el.id.slice(4))].equalAmount=el.value;
+  }else if(el.id==='myShare'){
+    // 暫存原始輸入，避免數字鍵盤尚在輸入小數點時被格式化。
+    f.ownDraft=el.value;
+    const total=previewTotal(f),others=calcShares(f,total).people.slice(0,-1);
+    const rest=total-cents(num(el.value))-others.reduce((s,p)=>s+cents(p.amount),0);
+    f.people.at(-1).equalAmount=Number.isFinite(rest)?String(rest/100):'';
+  }else if(['amount','line'].includes(el.id))delete f.ownDraft;
+}
+function equalError(f,shares){
+  if(f.ownDraft!=null&&!validNumber(f.ownDraft))return '請確認我的金額，最多兩位小數。';
+  if(shares.own<0||shares.people.some(p=>p.amount<0))return '分攤金額超過實付總額，請調整或重新均分。';
+  if(f.people.some((p,i)=>!validNumber(shareValue(p,shares.people[i].amount))))return '請填寫每個人的金額，最多兩位小數。';
+  return '';
+}
+function updateShareFields(){
+  if(!$('#myShare')||!equalMode(form))return;
+  const shares=calcShares(form,previewTotal(form));
+  const update=(el,value)=>{if(el!==document.activeElement)el.value=value};
+  update($('#myShare'),form.ownDraft??shares.own);
+  form.people.forEach((p,i)=>update($('#pamt'+i),shareValue(p,shares.people[i].amount)));
+  const unit=form.precision||(previewTotal(form)%100?'cent':'whole');
+  for(const b of document.querySelectorAll('[data-do="redivide"]'))b.classList.toggle('selected',!shares.people.some(p=>p.fixed)&&b.dataset.key===unit);
+}
+
+
 function splitBlock(){
   const f=form,a=f.type==='advance';
   if(!a&&f.type!=='expense')return '';
   const top=a?'':`<label class="toggle"><input type="checkbox" id="split" ${f.split?'checked':''}>分帳<span>和其他人一起消費</span></label>`;
   if(!a&&!f.split)return top;
+  const suggested=equalMode(f)?calcShares(f,previewTotal(f)):null;
   const other=paidElsewhere(f),custom=f.split==='custom'||a&&f.people.length>1;
   const opts=[['me','我先付'],...(!a?[['each','各自付清']]:[]),...f.people.map((p,i)=>[p.id,personLabel(f.people,p)+' 先付'])];
   return top+`<div class="splitBox">${a?'<b>整筆代墊</b>':'<div class="choice">'+btn('division','平均分帳','equal',custom?'':'chosen')+btn('division','分別付帳','custom',custom?'chosen':'')+'</div>'}
     ${a?hint('自己也有消費時，請在「一般支出」勾選分帳。'):''}
+    ${suggested?equalControls(f,suggested):''}
     <small>可先儲存，之後再到明細補選對象。</small>
     ${f.people.map((p,i)=>`<div class="personRow">
       ${personChoice(p,i)}
-      ${custom&&!a||custom&&!other?moneyField('pamt'+i,'分攤金額',p.amount):''}
+      ${suggested?moneyField('pamt'+i,'分攤金額（元）',shareValue(p,suggested.people[i].amount)):custom&&(!a||!other)?moneyField('pamt'+i,'分攤金額',p.amount):''}
       ${f.people.length>1?btn('dropPerson','移除',i,'bare'):''}</div>`).join('')}
     ${a&&other?'':btn('person','＋ 新增一人','','flat')}
     ${select('payer','誰先付款',a&&f.people.length>1?[['me','我先付']]:opts,f.payer)}
@@ -335,16 +394,73 @@ function sharesPreview(){
   if(!isShared(f))return '';
   if(!n||n<0)return '請先輸入金額';
   const {own,people}=calcShares(f,n);
+  const error=equalMode(f)&&equalError(f,{own,people});
+  if(error)return '<span class="bad">'+error+'</span>';
   const remaining=n-people.reduce((a,r)=>a+cents(r.amount),0)-cents(own);
   if(own<0||remaining<0)return '<span class="bad">分攤金額超過實付總額</span>';
   if(remaining>0)return '還有 '+whole(remaining)+' 元未分配';
-  return `<b>我負擔 ${fmt(own)} 元</b>${people.map((p,i)=>`<small>${esc(personLabel(people,p))}　${fmt(p.amount)} 元</small>`).join('')}
-    <small>${f.payer==='each'?'各自支付，不產生待收款':f.payer==='me'?'我先付，待收 '+whole(n-cents(own))+' 元':'對方先付，我待還 '+fmt(own)+' 元'}</small>`;
+  // 編輯原單時只提示尚未結清的金額，已收還的部分不重複列入。
+  const linked=S.entries.filter(x=>settlement(x)&&x.link===f.id);
+  const change=shareChanges(linked).get(f.id)||0;
+  const left=(f.payer==='me'?n-cents(own):cents(own))-linked.reduce((sum,x)=>sum+applied(x),0);
+  if(left<0)return '<span class="bad">分攤低於已結清金額，請先核對收付款紀錄。</span>';
+  const due=f.payer==='each'?'各自支付，不產生待收款':left===0?'已結清':(f.payer==='me'?'我先付，待收 ':'對方先付，我待還 ')+whole(left)+' 元';
+  const note=change?`<small>已結清的分帳差額 ${signed(change)} 元，實際自付 ${whole(cents(own)+change)} 元。</small>`:'';
+  return `<b>我負擔 ${fmt(own)} 元</b>${note}${people.map((p,i)=>`<small>${esc(personLabel(people,p))}　${fmt(p.amount)} 元</small>`).join('')}
+    <small>${due}</small>`;
 }
+// 預覽與儲存共用同一筆應收餘額。分帳可多付，也可選擇以較少的實付金額結清。
+const splitDue=p=>p?.e.type==='expense'&&!!p.e.split;
+const selectedDue=(s,f)=>outstanding(s,f.id).find(p=>p.e.id===f.link&&p.id===f.person&&p.kind===f.type);
+const dueSnapshot=p=>p?JSON.stringify([dueKey(p),p.left,p.name,p.e.amount]):'';
+function settlementPlan(p,amount,f){
+  // 若較早的分次收款已撤銷，單改這筆的備註或日期時，保留原本結清的份額。
+  if(!f.reprice&&original?.applied&&original.id===f.id&&original.type===f.type&&original.link===f.link&&original.person===f.person&&
+      amount===cents(original.amount)&&applied(original)<p.left){
+    const matched=applied(original);
+    return {extra:amount-matched,matched,delta:amount-matched,carry:p.left-matched};
+  }
+  const extra=amount-p.left;
+  const matched=splitDue(p)&&(extra>0||f.closeShort)?p.left:amount;
+  return {extra,matched,delta:amount-matched};
+}
+function gapText(f){
+  const p=selectedDue(S,f);
+  if(!splitDue(p)||!validNumber(f.amount)||num(f.amount)<=0)return '';
+  if(f.dueSnapshot!==dueSnapshot(p))return '<small class="bad">待結金額已變更，請重新選擇對象。</small>';
+  const incoming=p.kind==='repay',verb=incoming?'收':'還',amount=cents(num(f.amount));
+  const {extra,delta,carry,matched}=settlementPlan(p,amount,f);
+  if(carry)return `<div class="smallBox splitGap">保留原先結清的 ${whole(matched)} 元，另有 ${whole(carry)} 元待${verb}。<small>重新輸入金額可按目前餘額計算。</small></div>`;
+  if(!extra)return '';
+  const ownChange=incoming?-delta:delta;
+  const detail=delta?'這筆結清，我'+(ownChange>0?'多':'少')+'負擔 '+whole(Math.abs(ownChange))+' 元。':'剩下 '+whole(-extra)+' 元繼續待'+verb+'。';
+  return `<div class="smallBox splitGap">
+    <b>${extra>0?'多':'少'}${verb} ${whole(Math.abs(extra))} 元</b>
+    <small>${detail}</small>
+    ${extra<0?`<label class="toggle"><input type="checkbox" id="closeShort" ${f.closeShort?'checked':''}>以實${incoming?'收':'付'} ${whole(amount)} 元結清</label>`:''}
+    </div>`;
+}
+function settledDescription(e){
+  const d=difference(e);
+  if(!d)return '';
+  return '原應'+(e.type==='repay'?'收':'還')+' '+fmt(e.applied)+' 元 · '+(d>0?'多':'少')+(e.type==='repay'?'收':'還')+' '+whole(Math.abs(d))+' 元';
+}
+function applySettlement(e,f){
+  e.link=f.link;e.person=f.person;
+  const p=selectedDue(S,f);
+  check(p&&f.dueSnapshot===dueSnapshot(p),'待結金額已變更，請重新選擇帳目與對象。');
+  const {matched,delta}=settlementPlan(p,cents(e.amount),f);
+  check(matched<=p.left,'金額超過這筆代墊的未結餘額，請重新核對。');
+  if(delta)e.applied=matched/100;
+  if(!e.note)e.note=p.name+' · '+(p.e.note||types[p.e.type]);
+}
+
+
 function choicesForLink(){
   const due=outstanding(S,form.id).filter(p=>p.kind===form.type);
   const parents=[...new Set(due.map(p=>p.e))];
   const who=due.filter(p=>p.e.id===form.link);
+  form.dueSnapshot??=dueSnapshot(who.find(p=>p.id===form.person));
   return `<div class="linkBox">${select('link','對應帳目',choices(parents.map(e=>[e.id,e.date.slice(5)+' · '+(e.note||e.cat||types[e.type])+' · '+fmt(e.amount)+' 元']),parents.length?'先選一筆代墊或分帳':'目前沒有未結帳目'),form.link)}
     ${who.length?select('person',form.type==='repay'?'還款人':'收款人',choices(who.map(p=>[p.id,p.name+' · 尚餘 '+whole(p.left)+' 元']),'再選擇對象'),form.person):''}</div>`;
 }
@@ -410,9 +526,10 @@ function addPage(){
     ${categoryGrid(S.cats,form,esc)}
     ${stock?stockFields(S,form):''}
     <div class="captureRow">
-      <label class="amountBox"><span>${points(t)?'點數':t==='card'?'實繳':'NT$'}</span><input id="amount" aria-label="金額" placeholder="0" inputmode="decimal" value="${esc(form.amount)}"></label>
+      <label class="amountBox"><span>${points(t)?'點數':t==='card'?'實繳':linked?(t==='repay'?'實收':'實還'):'NT$'}</span><input id="amount" aria-label="金額" placeholder="0" inputmode="decimal" value="${esc(form.amount)}"></label>
       <label class="capture">${icon('gallery')}照片<input id="gallery" type="file" accept="image/*" aria-label="照片"></label>
     </div><div id="progress" class="help" role="status"></div>
+    ${linked?`<div id="shareGap" aria-live="polite">${gapText(form)}</div>`:''}
     ${t==='income'?select('incomeSource','收入來源',incomeSources,form.incomeSource):stock?'':field('note',label,form.note,'autocomplete="off" placeholder="選填"')}
     ${paymentFields()}
     ${field('date','日期',form.date,'type="date"')}
@@ -439,7 +556,7 @@ function settings(){
     ${btn('recovery',`<span class="prefIcon">${icon('undo')}</span><span>找回紀錄<small>回收區與歷史快照</small></span>${icon('next')}`,'','prefRow')}
     </section>
     ${S.inbox.length?`<section><h2>舊版待確認紀錄</h2>${S.inbox.map(r=>btn('review',esc(r.note||r.date)+' · '+fmt(r.amount),r.id,'full')).join('')}</section>`:''}
-    <div class="foot">LITTLE DAYS　·　7.3　｜　本機帳本 · ${S.entries.length} 筆</div>`;
+    <div class="foot">LITTLE DAYS　·　7.4　｜　本機帳本 · ${S.entries.length} 筆</div>`;
 }
 function categories(){
   return `<section><div class="spread"><h2>支出分類</h2>${btn('category','＋ 新增分類','','flat')}</div>
@@ -470,7 +587,7 @@ function backupSettings(){
       ${field('user','WebDAV 使用者名稱','','autocomplete="off"')+field('secret','WebDAV 應用程式密碼','','type="password" autocomplete="off"')}
       ${hint('只連線到你信任的私人伺服器。採整本取代，不自動合併，請先下載最新版本再修改。帳密不寫入帳本。')}
       <div class="actions">${btn('pull','從雲端還原')}${btn('push','上傳加密帳本','','soft')}</div></details></section>
-    <div class="foot">LITTLE DAYS　·　7.3　｜　本機帳本</div>`;
+    <div class="foot">LITTLE DAYS　·　7.4　｜　本機帳本</div>`;
 }
 // 連線狀態只更新提示列，避免重建整份表單而影響輸入中的內容。
 function showWarning(){
@@ -564,7 +681,7 @@ function setCategory(cat){
     for(const k of ['id','date','note','tags','invoice','source','items','photo','receipt','amount'])form[k]=f[k];
     form.explicitAmount=String(form.amount??'')!=='';
   }
-  form.cat=cat;
+  form.cat=cat;delete form.ownDraft;
   form.from=preferredAccount(S,cat);
   if(!lineAccount(form.from))form.line='';
   draw();
@@ -594,14 +711,14 @@ function asEntry(){
     if((f.type==='advance'&&f.people.length>1)||f.split==='custom'){
       check(f.people.every(p=>validNumber(p.amount)),'請填寫每位對象的金額。');
     }
-    Object.assign(e,calcShares(f,net(f)),{payer:f.payer,split:f.type==='expense'?f.split:''});
+    const shares=calcShares(f,net(f));
+    if(equalMode(f)){
+      const error=equalError(f,shares);check(!error,error);
+      if(f.precision)e.precision=f.precision;
+    }
+    Object.assign(e,shares,{payer:f.payer,split:f.type==='expense'?f.split:''});
   }
-  if(settlement(f)){
-    e.link=f.link;e.person=f.person;
-    const p=outstanding(S,f.id).find(x=>x.e.id===f.link&&x.id===f.person&&x.kind===t);
-    check(p&&p.left>=cents(e.amount),'金額超過未結餘額，請重新核對。');
-    if(!e.note)e.note=p.name+' · '+(p.e.note||types[p.e.type]);
-  }
+  if(settlement(f))applySettlement(e,f);
   if(f.type==='card'){
     check(!f.statement||validNumber(f.statement),'請填寫本期應繳的正確金額。');
     if(f.closeGap&&gapVisible())e.adjust=(cents(num(f.statement))-cents(e.amount))/100;
@@ -621,7 +738,10 @@ function finish(message,home=false){
 }
 async function saveOne(){
   const e=asEntry();
+  const snapshot=form.dueSnapshot;
   await write(s=>{
+    // 同一人若已從其他分頁結清，不可把第二次送出當成「多收」。
+    if(settlement(e))check(snapshot===dueSnapshot(selectedDue(s,e)),'這筆待結金額已變更，請重新選擇帳目與對象。');
     if(review){check(s.inbox.some(r=>r.id===review.id),'此舊紀錄已處理。');s.inbox=s.inbox.filter(r=>r.id!==review.id)}
     applyEntry(s,e,original);
   });
@@ -650,7 +770,9 @@ async function settle(i,partial){
 }
 function updateHints(){
   if($('#actual'))$('#actual').textContent='實付 '+whole(net(form))+' 元，分帳按實付計算。';
+  updateShareFields();
   if($('#shares'))$('#shares').innerHTML=sharesPreview();
+  if($('#shareGap'))$('#shareGap').innerHTML=gapText(form);
   if($('#itemSum'))$('#itemSum').textContent=itemSummary();
   if($('#cardGap')){
     $('#cardGap').hidden=!gapVisible();
@@ -671,7 +793,7 @@ async function scanPhoto(file){
     const limit=new Promise((_,fail)=>{timeout=setTimeout(()=>fail(Error('辨識逾時')),90000)});
     const text=await Promise.race([mod.imageText(file,notify),limit]).finally(()=>clearTimeout(timeout));readForm();form.receipt=text;
     const r=receiptText(text);
-    if(r.total&&(!num(form.amount)||num(form.amount)===r.total||confirm('辨識到 '+fmt(r.total)+' 元，要更新原先的金額嗎？'))){form.amount=r.total;form.explicitAmount=true;}
+    if(r.total&&(!num(form.amount)||num(form.amount)===r.total||confirm('辨識到 '+fmt(r.total)+' 元，要更新原先的金額嗎？'))){form.amount=r.total;form.explicitAmount=true;delete form.ownDraft;form.closeShort=false;}
     if(r.items.length&&(!form.items.length||confirm('用辨識結果取代原本的明細嗎？')))form.items=r.items;
     scanNote=(r.total?'辨識金額 '+fmt(r.total)+' 元':'未辨識到金額')+'，讀到 '+r.items.length+' 個品項。請核對後儲存。';
   }catch{scanNote='照片已附上，辨識未完成。請確認網路或手動輸入。'}
@@ -735,16 +857,18 @@ async function action(k,x){
     case 'delete':return removeOne();
     case 'quick':quick=quick===dueKey(dueLines[x])?null:dueKey(dueLines[x]);return draw();
     case 'partial':case 'settle':return settle(x,k==='partial');
-    case 'division':form.split=x;return draw();
-    case 'person':form.people.push(newPerson());return draw();
+    case 'redivide':choosePrecision(form,x);return draw();
+    case 'division':form.split=x;delete form.ownDraft;return draw();
+    case 'person':delete form.ownDraft;form.people.push(newPerson());return draw();
     case 'dropPerson':{
+      delete form.ownDraft;
       const [gone]=form.people.splice(+x,1);if(form.payer===gone.id)form.payer='me';
       for(const it of form.items)if(it.who===gone.id)it.who='me';
       return draw();
     }
     case 'item':form.items.push({name:'',price:''});draw();return $('#item'+(form.items.length-1)).focus();
     case 'dropItem':form.items.splice(+x,1);return draw();
-    case 'sumItems':check(itemSum()>0,'請填寫品項金額。');form.amount=itemSum()/100;form.explicitAmount=true;return draw();
+    case 'sumItems':check(itemSum()>0,'請填寫品項金額。');form.amount=itemSum()/100;form.explicitAmount=true;delete form.ownDraft;form.closeShort=false;return draw();
     case 'assign':{
       check(itemSum()>0&&form.items.every(i=>i.price!==''&&okMoney(num(i.price))),'請確認各品項小計。');
       if(!num(form.amount))form.amount=itemSum()/100;
@@ -809,6 +933,8 @@ view.addEventListener('input',e=>{
     if(el.id==='amount')form.explicitAmount=el.value!=='';
     if(['price','qty'].includes(el.id))updateStockQuote(true);
   }
+  readShareInput(el);
+  if(el.id==='amount'){form.closeShort=false;form.reprice=true}
   if(el.id==='statement')cardOverride=true;
   if(['amount','statement'].includes(el.id))form.closeGap=false;
   if(el.id.startsWith('pname')){
@@ -836,6 +962,9 @@ view.addEventListener('change',e=>{
     setSymbol(el.value);return;
   }
   if(el.id.startsWith('pchoice')){draw();return}
+  if(el.id==='closeShort'){form.closeShort=el.checked;return updateHints()}
+  if(['link','person'].includes(el.id)){delete form.dueSnapshot;form.closeShort=false;form.reprice=true}
+  if(['split','from','payer'].includes(el.id))delete form.ownDraft;
   if(el.id==='split'){form.split=el.checked?'equal':'';if(!el.checked)form.payer='me';return draw()}
   if(el.id==='from'){untouched=false;if(!lineAccount(form.from))form.line='';return draw()}
   if(el.id==='payer'){

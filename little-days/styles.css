@@ -171,3 +171,22 @@ dialog{padding:10px;border:0;border-radius:15px;max-width:min(96vw,740px);max-he
 #logoPicker .help{font-size:12px;line-height:1.5}
 @media(max-width:360px){#logoPicker{padding-inline:12px}.logoGrid{gap:4px}.logoGrid button{font-size:11px;padding:4px}}
 
+
+/* 把自己的金額和對象的金額分開，手機上保留完整的小數和數字鍵盤。 */
+.shareTools{margin:12px 0 4px}
+.shareTools .actions{gap:5px;margin:0}
+.shareTools .actions button{padding:6px 10px;min-height:38px;font-size:13px}
+.shareTools>.spread{margin:0 0 6px}
+.shareTools .ownShare{display:grid;grid-template-columns:1fr minmax(104px,43%);align-items:center;gap:6px;margin-top:9px;padding-bottom:10px;border-bottom:1px solid var(--stroke)}
+.ownShare input{margin:0}
+.splitBox:has(.shareTools) .personRow{display:grid;grid-template-columns:minmax(0,1fr) minmax(104px,38%) auto;gap:6px}
+.splitBox:has(.shareTools) .personRow:not(:has(button)){grid-template-columns:minmax(0,1fr) minmax(104px,43%)}
+.shareTools+small{font-size:12px}
+.splitGap b{display:block;margin-bottom:2px}
+.splitGap .toggle{margin-top:4px;padding-top:6px;border-top:1px solid #506b5233}
+@media(max-width:350px){
+  .shareTools .actions button{padding-inline:6px}
+  .splitBox:has(.shareTools) .personRow{gap:4px}
+  .splitBox:has(.shareTools) .personRow button{padding-inline:2px}
+  .splitBox:has(.shareTools) .personRow .choosePerson{min-width:0}
+}
