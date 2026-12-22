@@ -207,6 +207,9 @@ dialog{padding:10px;border:0;border-radius:15px;max-width:min(96vw,740px);max-he
 .paymentActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:16px}
 .paymentActions button,.collect .paymentActions button{font-size:16px;padding:12px 5px;min-height:50px}
 .paymentActions button.soft{border:1px solid #d2dfc6}
+/* 左側文字較長，保留足夠寬度。窄螢幕或放大字級時允許自然換行。 */
+.collect .collectionActions{grid-template-columns:minmax(0,1.72fr) minmax(0,1fr);gap:8px}
+.collect .collectionActions button{font-size:clamp(14px,4.1vw,16px);padding-inline:5px;text-wrap:balance}
 .morePayment{font-size:13px;margin-top:4px}
 .morePayment+.paymentActions{margin-top:4px}
 .paymentHistory{background:#f6f3eb;color:var(--green);border-radius:15px;padding:10px 14px;margin:13px 0 0;font-size:14px}

@@ -432,10 +432,15 @@ function gapText(f){
   if(err)return '<small class="bad">'+err+'</small>';
   const amount=cents(num(f.amount)),diff=amount-p.left,verb=f.type==='repay'?'收':'還';
   if(!diff)return '';
-  const detail=diff<0?'選「待結清」會保留 '+whole(-diff)+' 元。':'帳戶按實際金額入帳。';
+  const detail=diff<0?'部分還款後還剩 '+whole(-diff)+' 元。':'帳戶按實際金額入帳。';
   return `<div class="splitGap"><b>${diff>0?'多':'少'}${verb} ${whole(Math.abs(diff))} 元</b><small>${detail}</small></div>`;
 }
-function paymentActions(i=''){
+function paymentActions(i='',collecting=false){
+  // 首頁收款直接選擇是否結清。完整表單與「已還款」沿用原本的操作。
+  if(collecting)return `<div class="paymentActions collectionActions">
+    ${btn('keep','部分還款，尚未結清',i,'soft')}
+    ${btn('settle','結清款項',i,'primary')}
+  </div>`;
   const home=i!=='';
   return `<div class="paymentActions">
     ${btn(home?'settle':'closePayment','結清款項',i,'primary')}
@@ -646,7 +651,7 @@ function settings(){
     ${btn('recovery',`<span class="prefIcon">${icon('undo')}</span><span>找回紀錄<small>回收區與歷史快照</small></span>${icon('next')}`,'','prefRow')}
     </section>
     ${S.inbox.length?`<section><h2>舊版待確認紀錄</h2>${S.inbox.map(r=>btn('review',esc(r.note||r.date)+' · '+fmt(r.amount),r.id,'full')).join('')}</section>`:''}
-    <div class="foot">LITTLE DAYS　·　7.6　｜　本機帳本 · ${S.entries.length} 筆</div>`;
+    <div class="foot">LITTLE DAYS　·　7.6.1　｜　本機帳本 · ${S.entries.length} 筆</div>`;
 }
 function categories(){
   return `<section><div class="spread"><h2>支出分類</h2>${btn('category','＋ 新增分類','','flat')}</div>
@@ -677,7 +682,7 @@ function backupSettings(){
       ${field('user','WebDAV 使用者名稱','','autocomplete="off"')+field('secret','WebDAV 應用程式密碼','','type="password" autocomplete="off"')}
       ${hint('只連線到你信任的私人伺服器。採整本取代，不自動合併，請先下載最新版本再修改。帳密不寫入帳本。')}
       <div class="actions">${btn('pull','從雲端還原')}${btn('push','上傳加密帳本','','soft')}</div></details></section>
-    <div class="foot">LITTLE DAYS　·　7.6　｜　本機帳本</div>`;
+    <div class="foot">LITTLE DAYS　·　7.6.1　｜　本機帳本</div>`;
 }
 // 連線狀態只更新提示列，避免重建整份表單而影響輸入中的內容。
 function showWarning(){
@@ -845,12 +850,12 @@ async function saveOne(decision){
   if(settlement(e))return finish(decision==='settled'?'款項已結清':'已記錄本次金額，保留待結清',decision==='pending');
   finish(isCard(e)?e.from+' 已記錄扣款 '+fmt(e.amount)+' 元':'已儲存紀錄');
 }
-// 提供快速結清或切換完整表單。再次從資料庫核對未結金額，避免連點或多分頁重複收款。
+// 只帶入該人這一筆的未結餘額，分次收款後下一次自動扣掉先前已還的部分。
 function settlementEntry(p,account){
   return {...blank(p.kind),person:p.id,link:p.e.id,from:p.kind==='payback'?account:'',to:p.kind==='repay'?account:'',
     note:p.name+' · '+(p.e.note||types[p.e.type]),amount:p.left/100};
 }
-// 首頁直接改實收，不必另開一筆。預填尚欠額，仍可進完整表單附照片或改日期。
+// 勾選僅展開收款草稿，按下部分還款或結清才寫入帳本。
 function toggleQuick(p){
   // 開始下一筆時，避免上一筆成功訊息遮住這一筆的收款選項。
   $('#toast').hidden=true;
@@ -865,7 +870,7 @@ function toggleQuick(p){
 function quickPanel(p,i){
   const incoming=p.kind==='repay';
   return `<div class="collect">
-    <label for="quickAmount">${incoming?'實收':'實還'}金額（元）</label>
+    <label for="quickAmount">${incoming?'還款金額':'實還金額（元）'}</label>
     <div class="quickAmount">
       ${btn('stepAmount','−1',-1,'soft')}
       <input id="quickAmount" inputmode="numeric" value="${esc(quick.amount)}" autocomplete="off" placeholder="0">
@@ -873,8 +878,8 @@ function quickPanel(p,i){
     </div>
     <div id="quickGap" aria-live="polite">${gapText(quick)}</div>
     ${select('quickAccount',incoming?'入帳帳戶':'付款帳戶',pay(S,'cash'),incoming?quick.to:quick.from)}
-    ${btn('partial','日期、備註與上傳明細',i,'flat full morePayment')}
-    ${paymentActions(i)}</div>`;
+    ${incoming?'':btn('editPayback','日期、備註與上傳明細',i,'flat full morePayment')}
+    ${paymentActions(i,incoming)}</div>`;
 }
 function showQuickGap(){
   if(quick&&$('#quickGap'))$('#quickGap').innerHTML=gapText(quick);
@@ -898,7 +903,8 @@ async function settle(i,action){
   check(f&&f.dueSnapshot===dueSnapshot(p),'待結金額已變更，請重新核對。');
   if(String(f.amount)!==v('quickAmount'))updateQuick();
   f[f.type==='repay'?'to':'from']=v('quickAccount');
-  if(action==='partial'){quick=null;edit(p.kind);form=f;return draw()}
+  if(action==='editPayback'&&p.kind==='payback'){quick=null;edit(p.kind);form=f;return draw()}
+  check(action==='keep'||action==='settle','請選擇部分還款或結清款項。');
   const entry={id:f.id,type:f.type,note:f.note,person:f.person,link:f.link,date:today(),amount:num(f.amount),from:f.from,to:f.to};
   applySettlement(entry,f,action==='settle'?'settled':'pending');
   await write(s=>{
@@ -978,7 +984,7 @@ async function action(k,x){
     case 'delete':return removeOne();
     case 'quick':return toggleQuick(dueLines[x]);
     case 'stepAmount':return stepAmount(Number(x));
-    case 'partial':case 'settle':case 'keep':return settle(x,k);
+    case 'editPayback':case 'settle':case 'keep':return settle(x,k);
     case 'redivide':resetShares(form);return draw();
     case 'division':form.split=x;delete form.ownDraft;return draw();
     case 'person':delete form.ownDraft;form.people.push(newPerson());return draw();
