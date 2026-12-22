@@ -1,7 +1,8 @@
 import {categoryGrid} from './categories.js?v=7.3';
 import {openLogos,saveLogo} from './logos.js?v=7.3';
 import {openingPage,previewOpenings,saveOpenings} from './positions.js?v=7.2.1';
-import {stockPages} from './stock-view.js?v=7.2.1';
+import {stockPages} from './stock-view.js?v=7.9';
+import {refresh,marketDay,setPrice,importOtc} from './quotes.js?v=7.9';
 import {portfolio,stockTitle,trades,investmentChange,incomeSources} from './invest.js?v=7.2';
 import {state as S,start,write,history,warning,restore,broken} from './store.js?v=7.8';
 import {preferredAccount,defaults,types,fmt,cents,today,id,clone,check,points,inflow,pay,balance,cost,totals,okMoney,same,normalize,applyEntry,invCode,matches,validDay} from './ledger.js?v=7.8';
@@ -13,6 +14,7 @@ import {areas,areaOf,savingsViews,readDeposit,recordDeposit} from './savings.js?
 const $=sel=>document.querySelector(sel),v=name=>$('#'+name)?.value??'',view=$('#view');
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const iconPaths={
+  refresh:'M20 10a8 8 0 1 0-2 7M20 4v6h-6',
   stocks:'M3 3v17h18M7 16v-2m5 2v-5m5 5V9M6 10l5-4 4 1 5-4',
   categories:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
   pet:'M4 9 3 3l6 3q3-1 6 0l6-3-1 6q2 3 1 7-2 5-9 5t-9-5q-1-4 1-7M8 12v1m8-1v1m-5 3h2',
@@ -310,7 +312,7 @@ let scanNote='',cardOverride=false,fromSearch=false,sourceDraft=null;
 function edit(t,e=null,r=null){
   fromDeposit=page==='deposit'&&e?depositDraft:null;
   fromSearch=page==='records'&&!!e;sourceDraft=null;
-  fromBook=page==='stocks'&&!!e;original=e?clone(e):null;review=r?clone(r):null;
+  fromBook=(page==='stocks'||page==='holding')&&!!e;original=e?clone(e):null;review=r?clone(r):null;
   const src=e||r,kind=src?(isCard(src)?'card':src.type||'expense'):t;
   form={...blank(kind),...clone(src||{}),type:kind};perType={};untouched=!src;
   if(kind==='stock'){
@@ -661,7 +663,7 @@ function addPage(){
     ${modes()}${list.length>1||list[0]!=='transfer'?`<div class="actions tight">${list.map(k=>btn('type',title[k],k,(stock?'expense':t)===k?'selected':'')).join('')}</div>`:''}
     ${linked?choicesForLink():''}
     ${categoryGrid(S.cats,form,esc)}
-    ${stock?stockFields(S,form):''}
+    ${stock?stockFields(S,form,!!original):''}
     <div class="captureRow">
       <label class="amountBox"><span>${points(t)?'點數':t==='card'?'實繳':linked?(t==='repay'?'實收':'實還'):'NT$'}</span><input id="amount" aria-label="金額" placeholder="0" inputmode="${linked||isShared(form)?'numeric':'decimal'}" value="${esc(form.amount)}"></label>
     </div>
@@ -692,7 +694,7 @@ function settings(){
     ${btn('recovery',`<span class="prefIcon">${icon('undo')}</span><span>找回紀錄<small>回收區與歷史快照</small></span>${icon('next')}`,'','prefRow')}
     </section>
     ${S.inbox.length?`<section><h2>舊版待確認紀錄</h2>${S.inbox.map(r=>btn('review',esc(r.note||r.date)+' · '+fmt(r.amount),r.id,'full')).join('')}</section>`:''}
-    <div class="foot">LITTLE DAYS　·　7.8　｜　本機帳本 · ${S.entries.length} 筆</div>`;
+    <div class="foot">LITTLE DAYS　·　7.9　｜　本機帳本 · ${S.entries.length} 筆</div>`;
 }
 function categories(){
   return `<section><div class="spread"><h2>支出分類</h2>${btn('category','＋ 新增分類','','flat')}</div>
@@ -723,7 +725,7 @@ function backupSettings(){
       ${field('user','WebDAV 使用者名稱','','autocomplete="off"')+field('secret','WebDAV 應用程式密碼','','type="password" autocomplete="off"')}
       ${hint('只連線到你信任的私人伺服器。採整本取代，不自動合併，請先下載最新版本再修改。帳密不寫入帳本。')}
       <div class="actions">${btn('pull','從雲端還原')}${btn('push','上傳加密帳本','','soft')}</div></details></section>
-    <div class="foot">LITTLE DAYS　·　7.8　｜　本機帳本</div>`;
+    <div class="foot">LITTLE DAYS　·　7.9　｜　本機帳本</div>`;
 }
 // 連線狀態只更新提示列，避免重建整份表單而影響輸入中的內容。
 function showWarning(){
@@ -731,12 +733,25 @@ function showWarning(){
 }
 function draw(){
   showWarning();
-  const tab=Object.hasOwn(preferences,page)?'settings':({openings:'stocks',records:'home',recovery:'home',deposit:'savings'})[page]||page;
+  if(page==='stocks'&&S.entries.some(e=>e.type==='stock'))refresh(redrawStocks);
+  const tab=Object.hasOwn(preferences,page)?'settings':({holding:'stocks',openings:'stocks',records:'home',recovery:'home',deposit:'savings'})[page]||page;
   document.querySelectorAll('nav button').forEach(b=>{b.classList.toggle('active',b.dataset.key===tab);b.setAttribute('aria-current',b.classList.contains('active')?'page':'false')});
   view.innerHTML=Object.hasOwn(preferences,page)?preferencePage():
     ({home,records,recovery,savings:()=>savingsUI.list(S,maskSavings),deposit:()=>savingsUI.entry(S,depositDraft),
-      openings:()=>openingPage({btn,field}),stocks:()=>stocks(S,bookTab==='all'),settings,add:addPage})[page]();
+      holding:()=>holdingPage(S,holding.symbol),openings:()=>openingPage({btn,field}),stocks:()=>stocks(S,bookTab==='all'),settings,add:addPage})[page]();
   if(page==='add')updateStockQuote();
+
+}
+// 行情晚到時，只更新仍在顯示的股票總覽。編輯中的表單與使用者展開的說明都要保留。
+function redrawStocks(){
+  if(page!=='stocks')return;
+  // 手機從檔案選擇器返回時會觸發 visibilitychange，必須保留同一個檔案欄位。
+  const updated=document.createElement('template');
+  updated.innerHTML=stocks(S,bookTab==='all');
+  for(const sel of ['.stockSummary','.holdings']){
+    const old=view.querySelector(sel),next=updated.content.querySelector(sel);
+    if(old&&next)old.replaceWith(next);
+  }
 }
 function go(p){page=p;draw();window.scrollTo(0,0)}
 function download(body,file){
@@ -765,7 +780,48 @@ async function accountAction(action,name){
 
 
 // 股票從「一般支出」分類或底部頁籤進入，兩邊都寫入同一筆交易。
-const {stocks,stockFields}=stockPages({esc,btn,field,select,whole,signed,rows,kitty,icon});
+const {stocks,stockFields,holdingPage}=stockPages({esc,btn,field,select,whole,signed,rows,icon});
+let holding=null;
+function openHolding(symbol){
+  const p=portfolio(S.entries.filter(e=>e.date<=marketDay())).positions.get(symbol);
+  check(p?.qty,'持股已變動，請重新查看。');
+  holding={symbol,name:p.name,version:S.version};
+  go('holding');
+}
+// 改名或更正代號時，同步同一代號的歷次交易。禁止意外合併兩檔，金額、日期、股數保持原值。
+async function saveHolding(){
+  const symbol=v('editSymbol').trim().toUpperCase(),name=v('editStockName').trim(),prev=holding;
+  check(/^[A-Z0-9][A-Z0-9._-]{0,17}$/.test(symbol)&&name.length<=50,'請檢查股票代號與名稱。');
+  if(symbol===prev.symbol&&name===prev.name)return go('stocks');
+  await write(s=>{
+    check(s.version===prev.version,'帳本剛有異動，請回股票頁重新核對。');
+    check(symbol===prev.symbol||!s.entries.some(e=>e.type==='stock'&&e.symbol===symbol),'此代號已有交易，請核對代號以免合併。');
+    for(const e of s.entries){
+      if(e.type!=='stock'||e.symbol!==prev.symbol)continue;
+      e.symbol=symbol;
+      if(name!==prev.name)e.stockName=name;
+    }
+  });
+  go('stocks');toast('已更新持股資料');
+}
+function storeClose(clear){
+  check(v('editSymbol').trim().toUpperCase()===holding.symbol,'請先儲存股票代號。');
+  const raw=clear?'':v('manualClose').trim();
+  check(clear||raw,'請輸入股價。');
+  setPrice(holding.symbol,raw,v('manualDate'));
+  // 保存價格時保留尚未送出的名稱，不讓行情變更丟失輸入。
+  const name=v('editStockName');
+  if(name!==holding.name){draw();$('#editStockName').value=name}
+  else go('stocks');
+  toast(clear?'已改回自動報價':'已儲存股價');
+}
+function requestPrices(force=false){
+  if(page!=='stocks'||!S.entries.some(e=>e.type==='stock'))return;
+  refresh(redrawStocks,force);redrawStocks();
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestPrices()});
+window.addEventListener('online',()=>requestPrices(true));
+
 let bookTab='held',fromBook=false;
 const displayName=e=>e.type==='stock'?[stockTitle(e),e.note].filter(Boolean).join(' · '):
   e.type==='income'?e.incomeSource||e.note||'收入':e.note||((e.type!=='advance'&&e.cat)||types[e.type]);
@@ -1026,14 +1082,16 @@ async function action(k,x){
       return toast(draft.name?'已更新帳戶':'已新增帳戶');
     }
     case 'pref':if(Object.hasOwn(preferences,x))return go(x);return;
+    case 'holding':return openHolding(x);
+    case 'saveHolding':return saveHolding();
+    case 'setClose':case 'clearClose':return storeClose(k==='clearClose');
+    case 'refreshPrices':return requestPrices(true);
     case 'openings':return go('openings');
     case 'saveOpenings':{
       const count=await saveOpenings(S,write,esc);
-      bookTab='held';go('stocks');return toast('已補登 '+count+' 檔持股，帳戶餘額不變');
+      form=original=review=null;perType={};bookTab='held';go('stocks');return toast('已補登 '+count+' 檔持股，帳戶餘額不變');
     }
     case 'trade':return tradeForm(x);
-    case 'buyMore':return tradeForm('buy',x);
-    case 'sellSome':return tradeForm('sell',x);
     case 'side':form.trade=x;return draw();
     case 'book':bookTab=x;return draw();
     case 'calculate':form.explicitAmount=false;updateStockQuote(true);return updateHints();
@@ -1164,6 +1222,10 @@ view.addEventListener('input',e=>{
 });
 view.addEventListener('change',e=>{
   const el=e.target;
+  if(el.id==='otcFile'&&el.files.length){
+    const file=el.files[0];el.value='';
+    return run(async()=>{const d=await importOtc(file);redrawStocks();toast('已讀取 '+d+' 上櫃報價')});
+  }
   if(el.id==='cardSide')return showDepositPreview();
   if(page==='home'&&quick){
     if(el.id==='quickAccount')quick[quick.type==='repay'?'to':'from']=el.value;
@@ -1211,6 +1273,7 @@ view.addEventListener('change',e=>{
 await start(()=>{
   if(page==='openings'){previewOpenings(S,esc);toast('帳本已變更，已重新檢查重複代號。')}
   else if(page==='add'){readForm();toast('其他分頁已更新，已保留目前輸入內容。')}
+  else if(page==='holding'){toast('帳本已更新，請回股票頁重新核對。')}
   else if(page==='deposit'&&!depositDraft.editing){depositDraft.date=today();draw()}
   else if(page==='deposit'){toast('帳本已更新，請回存款頁重新核對餘額。')}
   else if(page==='settings'||Object.hasOwn(preferences,page)){toast('帳本已更新，請重新開啟設定查看最新快照。')}
@@ -1219,12 +1282,12 @@ await start(()=>{
 // 網址只控制開啟哪一頁，不能從網址帶入或自動寫入持股。
 const launchURL=new URL(location.href);
 const target=launchURL.searchParams.get('open');
-if(['holdings','expense','logos','savings'].includes(target)){
+if(['holdings','expense','logos','savings','stocks'].includes(target)){
   launchURL.searchParams.delete('open');
   window.history.replaceState(null,'',launchURL.pathname+launchURL.search+launchURL.hash);
 }
 if(target==='holdings')page='openings';
-if(target==='savings')page='savings';
+if(target==='savings'||target==='stocks')page=target;
 if(target==='expense')edit('expense');
 else draw();
 if(target==='logos')openLogos();

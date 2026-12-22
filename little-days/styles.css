@@ -120,29 +120,56 @@ dialog{padding:10px;border:0;border-radius:15px;max-width:min(96vw,740px);max-he
 .prefRow>svg{width:17px;color:#9d9584}.prefBack{margin:-10px 0 7px}
 .prefRow:nth-of-type(2n) .prefIcon{background:#f8edda;color:#92714a}
 .prefRow:nth-of-type(3) .prefIcon{background:#efe7e1;color:#96664d}
-/* 庫存使用成本，不用買價猜測市值。數字在窄版允許換行。 */
-.stockSummary{background:linear-gradient(125deg,#e4ecd8,#f2efdc);color:#334b35;border-color:#dce3c9}
-.stockSummary h2{margin:0 0 12px}.stockSummary>.spread:first-child{margin:0 0 10px}
-.stockSummary .little{width:89px}.stockSummary small{color:#52654a}
-.basis{letter-spacing:-.6px;font-size:clamp(25px,7vw,34px);font-weight:700}.basis span{font-size:15px;letter-spacing:0}
-.realized{border-top:1px solid #53654126;padding-top:10px;font-size:14px}
-.tradeActions{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:14px}
-.tradeActions button{padding:8px 4px;font-size:14px;border:0}.tradeActions button:not(.primary){background:var(--white);color:var(--green)}
-.stockTabs{margin:0 0 14px}.stockModes{margin-top:12px}
-.stockModes button{font-size:13px}.tradeNote,.bookNote{margin:9px 1px 0;font-size:12px}
-.holding:not(:first-child){border-top:1px solid var(--stroke);padding-top:15px;margin-top:8px}
-.holding .spread{margin-bottom:5px!important;align-items:baseline}
-.code{font-size:12px;color:var(--muted);font-weight:500;margin-left:3px}
-.shareBar{height:6px;background:#f1ede3;border-radius:6px;overflow:hidden;margin-top:10px}
-.shareBar i{display:block;height:100%;background:#8fa786;border-radius:inherit}
-.holding:nth-child(3n+2) .shareBar i{background:#dcaa80}.holding:nth-child(3n+3) .shareBar i{background:#91a6b6}
-.stockOps{display:flex;align-items:center;gap:14px;margin:3px 0 -6px}
-.stockOps small{flex:1;font-size:12px}.stockOps button{min-height:38px}
+/* 股票只用總現值當主數字。紅色為獲利，綠色為虧損，搭配正負號。 */
+.stockSummary{background:linear-gradient(125deg,#e4ecd8,#f2efdc);color:#334b35;border-color:#dce3c9;padding-block:13px 12px}
+.stockSummary>.stockHeading:first-child{margin:-5px 0 3px;min-height:40px}
+.stockHeading h2{font-size:17px;font-weight:620}
+.heldCount{font-size:13px;font-weight:400;color:#52654a}
+.stockHeading .refreshPrices{gap:5px;font-weight:500;font-size:12px;padding-inline:0}
+.refreshPrices svg,.batchLink svg{width:16px;height:16px}
+.stockSummary small{color:#52654a}
+.marketValue{display:flex;align-items:baseline;gap:6px 13px;flex-wrap:wrap;margin:1px 0 13px}
+.marketValue small{font-size:15px;color:inherit}
+.marketValue b{font-size:clamp(24px,6.9vw,33px);font-weight:650;line-height:1.35;letter-spacing:-.5px}
+.marketValue b span{font-size:15px;letter-spacing:0}
+.marketValue .noQuote{font-size:22px}
+.stockTotals{display:grid;grid-template-columns:1fr 1fr;column-gap:6px;padding:11px 0;border-block:1px solid #53654126}
+.stockTotals>div+div{border-left:1px solid #53654126;padding-left:16px}
+.stockTotals b{display:block;font-size:clamp(16px,4.7vw,22px);font-weight:600}
+.stockSummary .realized{font-size:14px;margin:10px 0 4px}
+.stockUp{color:#aa3a29}.stockDown{color:#18664c}.noQuote{font-weight:500;color:#736950}
+.stockSummary .priceWarning{font-size:12px;margin:6px 0;color:#805425}
+.tradeActions{display:flex;gap:9px;margin:7px 0 0;justify-content:center}
+.tradeActions button,.tradeActions button.primary{padding:6px 15px;font-size:13px;border:0;min-height:34px;min-width:23%;border-radius:11px;margin-block:5px;position:relative}
+.tradeActions button:after{position:absolute;inset:-5px -3px;content:''}
+.tradeActions button:not(.primary){background:var(--white);color:var(--green)}
+.stockTabs{margin:0 0 12px}.stockModes{margin-top:12px}
+.stockModes button,.stockTabs button{font-size:13px}
+.tradeNote{margin:9px 1px 0;font-size:12px}
+.entry .batchLink{display:flex;margin:6px 0 0 auto;font-size:13px}
+.holdings{padding-block:3px}
+.holding{display:block;width:100%;background:transparent;padding:16px 0;font-weight:400;text-align:left;border:none;border-radius:0}
+.holding+.holding{border-top:1px solid var(--stroke)}
+.holdingHead,.holdingPair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:baseline;gap:8px}
+.holdingHead{font-size:16px;margin-bottom:10px}
+.holdingHead b{font-weight:600}.holdingHead b:last-child,.holdingPair>span:last-child{text-align:right}
+.holdingHead svg{width:15px;height:15px;vertical-align:-2px;color:#918774;margin-left:3px}
+.code{font-size:12px;color:var(--muted);font-weight:400;margin-left:6px}
+.holdingPair{color:var(--muted);font-size:13px;line-height:1.6;margin-top:3px}
+.holdingPair b{color:var(--ink);font-weight:520}
+.holdingPair.pnlLine{margin-top:6px;align-items:center}
+.pnlLine>span:first-child{font-size:12px}.pnlLine b{font-size:16px;font-weight:650;margin-left:3px}
+.holdingEdit .pair>label:last-child{flex:1.45}
+.priceEdit{padding-block:8px}.priceEdit details{margin:0}
+.priceEdit details[open]{padding-bottom:9px}
+.quoteInfo{margin:4px 6px}.quoteInfo summary{font-weight:500;font-size:13px}
+.quoteInfo small{margin-bottom:7px}.quoteInfo a{color:var(--green)}
+.quoteInfo input{font-size:13px}
 .firstStock svg{width:34px;height:34px;color:var(--green);margin-bottom:6px}
 .firstStock p{font-size:13px;margin-top:5px}.firstStock h3{color:var(--ink)}
 .entry .calc{margin:6px 0;min-height:30px}.calc button{min-height:33px;padding:4px}
 .amountLabel{font-size:14px;font-weight:600;margin-top:8px}.amountLabel+.captureRow{margin-top:6px}
-@media(max-width:355px){.stockSummary .little{width:68px}.tradeActions button,.stockModes button{font-size:12px}.prefRow{gap:9px}.holding small{font-size:12px}}
+@media(max-width:355px){.tradeActions button,.tradeActions button.primary,.stockModes button{font-size:12px;padding-inline:10px}.prefRow{gap:9px}.holdingPair{font-size:12px}.pnlLine b{font-size:14px}}
 
 /* 分類置於金額前。小螢幕每列四格，寬螢幕可一列容納六個。 */
 .categoryTitle{font-size:14px;font-weight:650;margin:10px 0 7px}
