@@ -24,7 +24,7 @@ export function preferredAccount(s,cat){
   return choices.includes(name)?name:choices[0]||'';
 }
 // 當前存款只包含今天以前及今天的交易。信用卡繳款畫面另依選定的繳款日篩選帳單。
-export function balance(s,a,through=a.kind==='cash'?today():null){
+export function balance(s,a,through=a.kind==='points'?null:today()){
   if(a.opening===null&&a.kind!=='credit')return null;
   const posted=s.entries.reduce((v,e)=>v+(!through||e.date<=through?flow(e,a.name):0),0);
   // 儲存實際餘額時只加入當時的校正差額，不能把整個餘額再次當收入。
@@ -54,7 +54,7 @@ export function totals(entries,book=entries){
 export function normalize(raw){
   const s=clone(raw);
   check(s&&Array.isArray(s.entries)&&s.accounts?.length&&Array.isArray(s.accounts)&&Array.isArray(s.cats)&&s.cats.length,'這份檔案缺少帳戶、分類或交易。');
-  check(!s.schemaVersion||s.schemaVersion<=9,'這份備份來自較新的版本，請先更新。');
+  check(!s.schemaVersion||s.schemaVersion<=10,'這份備份來自較新的版本，請先更新。');
   s.rules??={}; s.checks??={}; s.inbox??=[]; s.removed??=[];
   // 有新式分帳紀錄才升級，防止舊分頁忽略調整後的尾差或取消手動金額。
   const revised=e=>e?.applied!=null||e?.split==='equal'&&(e.precision!=null||e.people?.some(p=>p.fixed));
@@ -74,6 +74,11 @@ export function normalize(raw){
   check([s.rules,s.checks].every(v=>typeof v==='object'&&!Array.isArray(v))&&Array.isArray(s.inbox),'設定內容有誤。');
   const str=x=>typeof x==='string'&&!!x.trim();
   check(s.cats.every(str)&&s.accounts.every(a=>str(a.name)&&['cash','points','credit'].includes(a.kind)&&(a.opening===null||okMoney(a.opening))),'請確認分類、帳戶名稱與期初餘額。');
+  // 顯示名稱與分類不參與金流。新版備份帶有這些欄位時，防止舊分頁以舊格式覆寫。
+  check(s.accounts.every(a=>(a.label===undefined||str(a.label)&&a.label.length<=50)&&
+    (a.area===undefined||a.kind==='cash'&&['bank','cash','wallet'].includes(a.area))),'請確認帳戶名稱與類別。');
+  check(new Set(s.accounts.map(a=>a.label||a.name)).size===s.accounts.length,'帳戶名稱重複。');
+  if(s.accounts.some(a=>a.label||a.area||a.kind==='credit'&&a.deposits))s.schemaVersion=10;
   // 舊帳本只增加選項，不重新指定既有交易的帳戶或收入來源。
   if(!s.cats.includes('股票')){
     const at=s.cats.findIndex(x=>['其他','未分類'].includes(x));
@@ -123,9 +128,9 @@ export function normalize(raw){
   // 初次記錄仍沿用既有期初餘額。出現餘額校正時，避免舊版以不含校正的餘額覆寫。
   for(const a of s.accounts){
     if(a.deposits===undefined)continue;
-    check(a.kind==='cash'&&a.opening!==null&&Array.isArray(a.deposits)&&a.deposits.every(r=>
+    check(a.kind!=='points'&&a.opening!==null&&Array.isArray(a.deposits)&&a.deposits.every(r=>
       r&&validDay(r.date)&&okMoney(r.actual)&&okMoney(r.adjust)),'存款紀錄的日期或金額有誤。');
-    if(a.deposits.some(r=>r.adjust!==0))s.schemaVersion=9;
+    if(a.deposits.some(r=>r.adjust!==0))s.schemaVersion=Math.max(9,s.schemaVersion);
   }
   portfolio(s.entries);
   return s;

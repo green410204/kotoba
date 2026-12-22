@@ -1,5 +1,5 @@
 // 雲端位址、密碼只由當次表單提供。傳送前在裝置上加密，金鑰及連線資訊不寫入帳本。
-import {check,normalize} from './ledger.js?v=7.7';
+import {check,normalize} from './ledger.js?v=7.8';
 const utf=new TextEncoder(),decode=a=>new TextDecoder().decode(a);
 function base(a){
   let out='';for(let i=0;i<a.length;i+=8192)out+=String.fromCharCode(...a.slice(i,i+8192));

@@ -1,4 +1,4 @@
-import {normalize,check,same,clone} from './ledger.js?v=7.7';
+import {normalize,check,same,clone} from './ledger.js?v=7.8';
 import {flow} from './sharing.js?v=7.6';
 
 // 使用獨立交易識別碼，僅移走指定位置。其他交易與順序必須完全不變。

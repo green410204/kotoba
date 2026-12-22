@@ -3,13 +3,13 @@ import {openLogos,saveLogo} from './logos.js?v=7.3';
 import {openingPage,previewOpenings,saveOpenings} from './positions.js?v=7.2.1';
 import {stockPages} from './stock-view.js?v=7.2.1';
 import {portfolio,stockTitle,trades,investmentChange,incomeSources} from './invest.js?v=7.2';
-import {state as S,start,write,history,warning,restore,broken} from './store.js?v=7.7';
-import {preferredAccount,defaults,types,fmt,cents,today,id,clone,check,points,inflow,pay,balance,cost,totals,okMoney,same,normalize,applyEntry,invCode,matches,validDay} from './ledger.js?v=7.7';
-import {recoverable,moveToBin,restoreItem,movements} from './safeguards.js?v=7.7';
+import {state as S,start,write,history,warning,restore,broken} from './store.js?v=7.8';
+import {preferredAccount,defaults,types,fmt,cents,today,id,clone,check,points,inflow,pay,balance,cost,totals,okMoney,same,normalize,applyEntry,invCode,matches,validDay} from './ledger.js?v=7.8';
+import {recoverable,moveToBin,restoreItem,movements} from './safeguards.js?v=7.8';
 import {flow,personLabel,shared,settlement,calcShares,percent,mood,lineAccount,outstanding,paymentGroups,difference,shareChanges,applied,ownCost} from './sharing.js?v=7.6';
 import {receiptText,compact} from './receipt.js?v=7.2';
-import {seal,unpack,sync} from './backup.js?v=7.7';
-import {savingsViews,readDeposit,recordDeposit} from './savings.js?v=7.7.1';
+import {seal,unpack,sync} from './backup.js?v=7.8';
+import {areas,areaOf,savingsViews,readDeposit,recordDeposit} from './savings.js?v=7.8';
 const $=sel=>document.querySelector(sel),v=name=>$('#'+name)?.value??'',view=$('#view');
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const iconPaths={
@@ -33,7 +33,12 @@ const icon=k=>`<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${iconPaths[
 const btn=(doWhat,label,key='',cls='')=>`<button type="button" data-do="${doWhat}" data-key="${esc(key)}" class="${cls}">${label}</button>`;
 const opt=(values,current)=>values.map(i=>{const [value,text]=Array.isArray(i)?i:[i,i];return `<option value="${esc(value)}" ${value===current?'selected':''}>${esc(text)}</option>`}).join('');
 const field=(name,label,value='',extra='')=>`<label>${label}<input id="${name}" value="${esc(value)}" ${extra}></label>`;
-const select=(name,label,values,current)=>`<label>${label}<select id="${name}">${opt(values,current)}</select></label>`;
+// 選單顯示最新名稱，值沿用原交易的穩定鍵，保留預設付款、點數折抵和還款關聯。
+const accountName=key=>S.accounts.find(a=>a.name===key)?.label||key;
+function select(name,label,values,current){
+  const list=['from','to','quickAccount'].includes(name)?values.map(k=>Array.isArray(k)?k:[k,accountName(k)]):values;
+  return `<label>${label}<select id="${name}">${opt(list,current)}</select></label>`;
+}
 const hint=t=>`<p class="help">${t}</p>`;
 const whole=n=>fmt(n/100);
 const pad=n=>String(n).padStart(2,'0');
@@ -76,8 +81,13 @@ function nameSettings(){
     ${btn('saveNames','儲存名單','','soft full submit')}</section>`;
 }
 const signed=n=>(n<0?'−':n>0?'+':'')+whole(Math.abs(n));
-const savingsUI=savingsViews({btn,field,esc,icon,signed});
-let depositDraft=null;
+const savingsUI=savingsViews({btn,field,esc,icon,signed,select,rows});
+let depositDraft=null,fromDeposit=null;
+// 只暫存檢視位置，返回時以最新帳本重算。單一帳戶的顯示授權不跨帳戶使用。
+function returnToDeposit(){
+  depositDraft={...fromDeposit,date:today(),masked:maskSavings};fromDeposit=null;
+  go('deposit');
+}
 // 僅在本機記住顯示偏好，不變更帳本、備份或交易版本。
 const maskKey='littleDays.savings.hidden';
 let maskSavings=false;
@@ -86,6 +96,7 @@ window.addEventListener('storage',event=>{
   if(event.key!==maskKey)return;
   maskSavings=event.newValue==='1';
   if(page==='savings')draw();
+  if(page==='deposit'&&maskSavings&&depositDraft?.name&&!depositDraft.editing){depositDraft.masked=true;draw()}
 });
 // 儲存前顯示校正幅度。跨日、其他分頁更新時保留輸入，寫入前另核對帳本版本。
 function showDepositPreview(){
@@ -94,7 +105,7 @@ function showDepositPreview(){
   node.textContent='';
   if(!raw||depositDraft.before===null)return;
   let n;
-  try{n=readDeposit(raw)}catch{return}
+  try{n=readDeposit(raw,v('cardSide'))}catch{return}
   const diff=cents(n)-cents(depositDraft.before);
   node.textContent=diff?'儲存後校正 '+signed(diff)+' 元，保留原期初餘額。':'與帳面餘額相符';
 }
@@ -102,7 +113,7 @@ function bankLine(es){
   const {paid,banks}=movements(S,es);
   if(!paid)return '';
   return `<section class="cardDebits"><div class="spread"><h2>繳卡費扣款</h2><b>−NT$ ${whole(paid)}</b></div>
-    ${[...banks].map(([name,n])=>`<div class="spread"><span>${esc(name)}</span><b>−${whole(n)} 元</b></div>`).join('')}
+    ${[...banks].map(([name,n])=>`<div class="spread"><span>${esc(accountName(name))}</span><b>−${whole(n)} 元</b></div>`).join('')}
     <small>已從付款帳戶扣除。刷卡時已記消費，繳款不重複計入個人淨支出。</small>
     ${btn('cardList','查看繳款明細','','flat')}</section>`;
 }
@@ -130,7 +141,7 @@ function recovery(){
     <div class="actions">${btn('every','查看全部月份','','soft')}${btn('export','備份目前帳本')}</div>
     ${recoveryRows.map(({entry:e,at,source})=>`<div class="line"><div><small>${e.date} · ${esc(types[e.type])} · ${source}</small>
       <b>${esc(displayName(e))}　${fmt(e.amount)}${points(e.type)?' 點':' 元'}</b>
-      <small>${esc([e.from,e.to].filter(Boolean).join(' → '))}${e.photo?' · 附照片':''}</small>
+      <small>${esc([e.from,e.to].filter(Boolean).map(accountName).join(' → '))}${e.photo?' · 附照片':''}</small>
       ${at?`<small>${source==='回收區'?'移除':'快照'}時間 ${esc(stamp({savedAt:at}))}</small>`:''}</div>
       ${btn('undo','復原',e.id,'soft')}</div>`).join('')||'<div class="empty">目前沒有可找回的紀錄。請確認正在使用原本記帳的裝置與瀏覽器。</div>'}
     </section>`;
@@ -231,21 +242,24 @@ function records(){
 const isCard=e=>e.type==='transfer'&&pay(S,'credit').includes(e.to);
 function filtered(){
   const listed=allDates?S.entries.slice().reverse().sort(sortDate):visible();
-  const matched=listed.filter(e=>(!filter||(filter==='split'?e.split:filter==='card'?isCard(e):e.type===filter&&!isCard(e)))&&[e.note,e.cat,e.incomeSource,e.symbol,e.stockName,trades[e.trade],e.tags,e.from,e.to,e.invoice,e.amount,e.source,...(e.people||[]).map(p=>p.name),...(e.items||[]).map(i=>i.name)].join(' ').toLowerCase().includes(term.toLowerCase()));
+  const matched=listed.filter(e=>(!filter||(filter==='split'?e.split:filter==='card'?isCard(e):e.type===filter&&!isCard(e)))&&[e.note,e.cat,e.incomeSource,e.symbol,e.stockName,trades[e.trade],e.tags,accountName(e.from),accountName(e.to),e.invoice,e.amount,e.source,...(e.people||[]).map(p=>p.name),...(e.items||[]).map(i=>i.name)].join(' ').toLowerCase().includes(term.toLowerCase()));
   const summary=`<div class="spread listCount"><small>顯示 ${matched.length} 筆 · 帳本共 ${S.entries.length} 筆</small>${matched.length<S.entries.length?btn('every','顯示全部','','flat'):''}</div>`;
   return summary+rows(matched);
 }
-function rows(entries){
+function rows(entries,account=''){
   if(!entries.length)return '<div class="empty">這段期間還沒有符合的紀錄</div>';
-  const changes=shareChanges(S.entries);
+  const changes=shareChanges(S.entries),date=account?today():null;
   return entries.map(e=>{
     const stock=e.type==='stock',opening=stock&&e.trade==='opening',incoming=inflow(e.type)||stock&&e.trade==='sell',kind=stock?trades[e.trade]:isCard(e)?'繳卡費':e.split?'分帳':types[e.type];
-    const detail=[e.date.slice(5).replace('-','/'),kind,stock?(e.qty?fmt(e.qty)+' 股':'待補股數'):e.type==='advance'?'':e.cat].filter(Boolean).join(' · ');
-    const paid=[e.from,e.to].filter(Boolean).join(' → ');
-    const extras=[settledDescription(e),stock?'不列入生活收支':'',e.type==='income'&&e.incomeSource?e.note:'',isCard(e)?'付款帳戶已扣款':'',...((e.people||[]).map(p=>personLabel(e.people,p))),e.line?'折抵 '+e.line+' 點':'',e.photo?'明細照片 '+photosOf(e).length+' 張':'',e.adjust?'卡帳調整 '+fmt(e.adjust)+' 元':''].filter(Boolean).join(' · ');
+    // 帳戶明細依該帳戶實際流向顯示正負號，轉帳、分帳與卡帳尾差共用餘額公式。
+    const change=account?flow(e,account):0;
+    const detail=[account?e.date.replaceAll('-','/'):e.date.slice(5).replace('-','/'),kind,stock?(e.qty?fmt(e.qty)+' 股':'待補股數'):e.type==='advance'?'':e.cat].filter(Boolean).join(' · ');
+    const paid=[e.from,e.to].filter(Boolean).map(accountName).join(' → ');
+    const extras=[account&&e.date>date?'尚未計入目前餘額':'',settledDescription(e),stock?'不列入生活收支':'',e.type==='income'&&e.incomeSource?e.note:'',isCard(e)?'付款帳戶已扣款':'',...((e.people||[]).map(p=>personLabel(e.people,p))),e.line?'折抵 '+e.line+' 點':'',e.photo?'明細照片 '+photosOf(e).length+' 張':'',e.adjust?'卡帳調整 '+fmt(e.adjust)+' 元':''].filter(Boolean).join(' · ');
+    const amount=account?signed(change):(opening?'成本 ':incoming?'+':isCard(e)?'−':e.type==='transfer'||shared(e)?'':'−')+fmt(e.amount)+(points(e.type)?' 點':'');
     return btn('edit',`<div><b>${esc(isCard(e)?e.note||kind:displayName(e))}</b><small>${esc(detail)}</small><small>${esc(paid)}</small>
       ${extras?'<small class="green">'+esc(extras)+'</small>':''}</div>
-      <div class="num ${incoming?'green':''}"><strong>${opening?'成本 ':incoming?'+':isCard(e)?'−':e.type==='transfer'||shared(e)?'':'−'}${fmt(e.amount)}${points(e.type)?' 點':''}</strong>${shared(e)?'<small>自付 '+whole(cost(e,changes))+'</small>':''}</div>`,e.id,'line record');
+      <div class="num ${(account?change>0:incoming)?'green':''}"><strong>${amount}</strong>${shared(e)?'<small>自付 '+whole(cost(e,changes))+'</small>':''}</div>`,e.id,'line record');
   }).join('');
 }
 
@@ -258,13 +272,13 @@ function home(){
     <section id="monthly"><div class="spread"><h2>明細</h2><small>${annual?'全年':Number(month.slice(5))+' 月'} · ${es.length} 筆</small>${btn('all','搜尋','','flat')}</div>${rows(es)}</section>`;
 }
 function accounts(){
-  const groups=[['中國信託',a=>a.name===defaults[0]],['國泰世華',a=>defaults.slice(1,5).includes(a.name)],['信用卡',a=>a.kind==='credit'],['現金與錢包',a=>a.kind==='cash'&&!defaults.slice(0,5).includes(a.name)],['點數',a=>a.kind==='points']];
+  const groups=Object.entries({...areas,points:'點數'}).map(([k,title])=>[title,a=>areaOf(a)===k]);
   return `<section><div class="spread"><h2>帳戶與對帳</h2>${btn('account','新增帳戶','','flat')}</div>${hint('期初餘額請填第一筆紀錄之前的餘額。信用卡欠款填負數，刷卡時累計未繳款，繳卡費才扣銀行餘額。未填信用卡期初時從零計算。')}</section>`+
     groups.map(([title,test])=>{
       const cards=S.accounts.filter(test).map(a=>{
         const n=balance(S,a),c=Object.hasOwn(S.checks,a.name)&&S.checks[a.name],diff=c&&n!==null?cents(c.actual)-cents(n):null;
         const note=diff===null?'尚未核對':esc(c.date)+(diff===0?' 核對相符':' 上次餘額與現值相差 '+whole(diff)+'，請重新核對');
-        return `<div class="line"><div><div class="spread"><b>${esc(a.name)}</b><strong>${n===null?'尚未設定':a.kind==='credit'?(n>0?'溢繳 ':'未繳 ')+fmt(Math.abs(n)):fmt(n)+(a.kind==='points'?' 點':'')}</strong></div>
+        return `<div class="line"><div><div class="spread"><b>${esc(a.label||a.name)}</b><strong>${n===null?'尚未設定':a.kind==='credit'?(n>0?'溢繳 ':'未繳 ')+fmt(Math.abs(n)):fmt(n)+(a.kind==='points'?' 點':'')}</strong></div>
           <small class="${diff?'bad':''}">${note}</small>${accountChange(a,n)}<div class="actions">${btn('opening','期初',a.name)}${btn('reconcile','核對',a.name,'soft')}${a.kind==='credit'?btn('card','繳卡費',a.name):''}</div></div></div>`;
       }).join('');
       return cards?`<section><h2>${title}</h2>${cards}</section>`:'';
@@ -294,6 +308,7 @@ function blank(t){
 }
 let scanNote='',cardOverride=false,fromSearch=false,sourceDraft=null;
 function edit(t,e=null,r=null){
+  fromDeposit=page==='deposit'&&e?depositDraft:null;
   fromSearch=page==='records'&&!!e;sourceDraft=null;
   fromBook=page==='stocks'&&!!e;original=e?clone(e):null;review=r?clone(r):null;
   const src=e||r,kind=src?(isCard(src)?'card':src.type||'expense'):t;
@@ -483,7 +498,7 @@ function historyBlock(p){
   return `<div class="paymentHistory">
     <div class="spread"><strong>${p.open?'待結清':'已結清'}</strong><small>${p.kind==='repay'?'已收':'已還'} ${whole(p.received)} 元 · 剩 ${whole(p.left)} 元</small></div>
     ${rows.map(r=>{
-      const body=`<span>${date(r.date)} · ${esc(r.to||r.from)}${r.photo?' · 附照片':''}</span><b>${r.amount?fmt(r.amount)+' 元':'結清註記'}</b>`;
+      const body=`<span>${date(r.date)} · ${esc(accountName(r.to||r.from))}${r.photo?' · 附照片':''}</span><b>${r.amount?fmt(r.amount)+' 元':'結清註記'}</b>`;
       return btn('paymentDetail',body,r.id,'paymentLine flat');
     }).join('')}
   </div>`;
@@ -537,7 +552,7 @@ function choicesForLink(){
 function dueOnCard(){
   const a=S.accounts.find(x=>x.name===form.to);
   if(!a)return 0;
-  const n=balance({...S,entries:S.entries.filter(e=>e.id!==form.id&&e.date<=form.date)},a);
+  const n=balance({...S,entries:S.entries.filter(e=>e.id!==form.id)},a,form.date);
   return Math.max(0,-cents(n))/100;
 }
 function cardDiff(){
@@ -677,12 +692,12 @@ function settings(){
     ${btn('recovery',`<span class="prefIcon">${icon('undo')}</span><span>找回紀錄<small>回收區與歷史快照</small></span>${icon('next')}`,'','prefRow')}
     </section>
     ${S.inbox.length?`<section><h2>舊版待確認紀錄</h2>${S.inbox.map(r=>btn('review',esc(r.note||r.date)+' · '+fmt(r.amount),r.id,'full')).join('')}</section>`:''}
-    <div class="foot">LITTLE DAYS　·　7.7.1　｜　本機帳本 · ${S.entries.length} 筆</div>`;
+    <div class="foot">LITTLE DAYS　·　7.8　｜　本機帳本 · ${S.entries.length} 筆</div>`;
 }
 function categories(){
   return `<section><div class="spread"><h2>支出分類</h2>${btn('category','＋ 新增分類','','flat')}</div>
     <small>切換分類會帶入預設帳戶，記帳時可再改選。</small>
-    ${S.cats.map(cat=>`<div class="line"><b>${esc(cat)}</b><small>${esc(preferredAccount(S,cat))}</small></div>`).join('')}
+    ${S.cats.map(cat=>`<div class="line"><b>${esc(cat)}</b><small>${esc(accountName(preferredAccount(S,cat)))}</small></div>`).join('')}
     ${hint('股票會記在投資紀錄，不列入生活支出。')}</section>`;
 }
 function preferencePage(){
@@ -708,7 +723,7 @@ function backupSettings(){
       ${field('user','WebDAV 使用者名稱','','autocomplete="off"')+field('secret','WebDAV 應用程式密碼','','type="password" autocomplete="off"')}
       ${hint('只連線到你信任的私人伺服器。採整本取代，不自動合併，請先下載最新版本再修改。帳密不寫入帳本。')}
       <div class="actions">${btn('pull','從雲端還原')}${btn('push','上傳加密帳本','','soft')}</div></details></section>
-    <div class="foot">LITTLE DAYS　·　7.7.1　｜　本機帳本</div>`;
+    <div class="foot">LITTLE DAYS　·　7.8　｜　本機帳本</div>`;
 }
 // 連線狀態只更新提示列，避免重建整份表單而影響輸入中的內容。
 function showWarning(){
@@ -858,13 +873,14 @@ function asEntry(decision){
 }
 // 從支出內查看分期還款時，修改子項後回到原單，保留原單尚未存檔的欄位。
 function resumeSource(){
-  ({form,original,perType,fromSearch,untouched,scanNote}=sourceDraft);sourceDraft=null;
+  ({form,original,perType,fromSearch,fromDeposit,untouched,scanNote}=sourceDraft);sourceDraft=null;
   draw();$('.sourceHistory')?.scrollIntoView({block:'center'});
 }
 function finish(message,pending=false){
   if(sourceDraft){resumeSource();return toast(message)}
   const search=fromSearch&&!pending;
   form=original=review=sourceDraft=quick=null;perType={};lastRemoved='';
+  if(fromDeposit){returnToDeposit();return toast(message)}
   if(!search){term=filter='';annual=false;allDates=false}
   go(search?'records':'home');
   if(!search&&!pending)$('#monthly').scrollIntoView({block:'start'});
@@ -886,7 +902,7 @@ async function saveOne(decision){
   }
   month=e.date.slice(0,7);
   if(settlement(e))return finish(decision==='settled'?'款項已結清':'已記錄本次金額，保留待結清',decision==='pending');
-  finish(isCard(e)?e.from+' 已記錄扣款 '+fmt(e.amount)+' 元':'已儲存紀錄');
+  finish(isCard(e)?accountName(e.from)+' 已記錄扣款 '+fmt(e.amount)+' 元':'已儲存紀錄');
 }
 // 只帶入該人這一筆的未結餘額，分次收款後下一次自動扣掉先前已還的部分。
 function settlementEntry(p,account){
@@ -979,18 +995,35 @@ async function action(k,x){
       draw();$('[data-do="toggleSavings"]').focus({preventScroll:true});return;
     }
     case 'revealDeposit':depositDraft.masked=false;return draw();
+    case 'newDeposit':
+      check(Object.hasOwn(areas,x),'請選擇帳戶類別。');
+      depositDraft={name:'',area:x,date:today(),version:S.version,before:null,editing:true};
+      return go('deposit');
     case 'deposit':{
-      const a=S.accounts.find(a=>a.name===x&&a.kind==='cash');
-      check(!x||a,'帳戶已更新，請重新開啟存款頁。');
-      const date=today();
-      depositDraft={name:x,date,version:S.version,before:a?balance(S,a,date):null,masked:maskSavings&&a?.opening!=null};
+      const a=S.accounts.find(a=>a.name===x&&a.kind!=='points');
+      check(a,'帳戶已更新，請重新開啟存款頁。');
+      depositDraft={name:x,area:areaOf(a),date:today(),masked:maskSavings,all:false};
       return go('deposit');
     }
+    case 'activity':
+      depositDraft.all=x==='all';draw();
+      return $('[data-do="activity"].chosen')?.focus({preventScroll:true});
+    case 'editDeposit':{
+      const a=S.accounts.find(a=>a.name===depositDraft.name),date=today();
+      check(a&&!depositDraft.masked,'請重新開啟帳戶。');
+      depositDraft={...depositDraft,area:areaOf(a),date,version:S.version,before:balance(S,a,date),editing:true};
+      return go('deposit');
+    }
+    case 'cancelDeposit':
+      depositDraft.editing=false;depositDraft.date=today();return go('deposit');
     case 'leaveDeposit':depositDraft=null;return go('savings');
     case 'saveDeposit':{
-      const draft=depositDraft,amount=readDeposit(v('depositAmount')),name=v('depositName');
-      await write(s=>{recordDeposit(s,draft,name,amount)});
-      depositDraft=null;go('savings');return toast('已儲存帳戶餘額');
+      const draft=depositDraft,raw=v('depositAmount').trim(),name=v('depositName');
+      const amount=raw?readDeposit(raw,v('cardSide')):null,area=v('depositArea')||draft.area;
+      await write(s=>{recordDeposit(s,draft,name,amount,area)});
+      if(draft.name&&!maskSavings){depositDraft.editing=false;go('deposit')}
+      else {depositDraft=null;go('savings')}
+      return toast(draft.name?'已更新帳戶':'已新增帳戶');
     }
     case 'pref':if(Object.hasOwn(preferences,x))return go(x);return;
     case 'openings':return go('openings');
@@ -1028,7 +1061,7 @@ async function action(k,x){
     }
     case 'paymentDetail':{
       // 檢視分次收款後按取消，回到剛才的支出並保留尚未儲存的編輯。
-      const draft={form,original,perType,fromSearch,untouched,scanNote};
+      const draft={form,original,perType,fromSearch,fromDeposit,untouched,scanNote};
       edit(null,S.entries.find(r=>r.id===x));sourceDraft=draft;return;
     }
     case 'review':return edit(null,null,S.inbox.find(r=>r.id===x));
@@ -1037,6 +1070,7 @@ async function action(k,x){
     case 'type':if(form.type==='stock'&&x==='expense')return;return switchType(x);
     case 'cancel':{
       if(sourceDraft)return resumeSource();
+      if(fromDeposit){form=original=review=null;return returnToDeposit()}
       const p=fromBook?'stocks':review?'settings':fromSearch?'records':'home';form=original=review=null;return go(p);
     }
     case 'save':return saveOne();
@@ -1069,11 +1103,12 @@ async function action(k,x){
     case 'reconcile':case 'opening':return accountAction(k,x);
     case 'category':case 'account':{
       const isCat=k==='category',name=prompt(isCat?'新增分類名稱':'新增帳戶名稱')?.trim();if(!name)return;
-      const kind=isCat?'':({'1':'cash','2':'credit','3':'points'})[prompt('輸入帳戶類型編號，1 存款或現金、2 信用卡、3 點數','1')];
-      if(!isCat&&!kind)return;
+      const area=isCat?'':({'1':'bank','2':'credit','3':'points','4':'cash','5':'wallet'})[prompt('1 存款帳戶、2 信用卡、3 點數、4 現金、5 電子錢包','1')];
+      if(!isCat&&!area)return;
+      const kind=['credit','points'].includes(area)?area:'cash';
       await write(s=>{
         check(!s.cats.includes(name)||!isCat,'這個分類已存在。');
-        if(isCat)s.cats.push(name);else s.accounts.push({name,kind,opening:null});
+        if(isCat)s.cats.push(name);else s.accounts.push({name,kind,opening:null,...(kind==='cash'?{area}:{})});
       });
       draw();return toast('已新增 '+name);
     }
@@ -1129,6 +1164,7 @@ view.addEventListener('input',e=>{
 });
 view.addEventListener('change',e=>{
   const el=e.target;
+  if(el.id==='cardSide')return showDepositPreview();
   if(page==='home'&&quick){
     if(el.id==='quickAccount')quick[quick.type==='repay'?'to':'from']=el.value;
     if(el.id==='quickAmount'&&String(quick.amount)!==el.value)updateQuick();
@@ -1175,6 +1211,7 @@ view.addEventListener('change',e=>{
 await start(()=>{
   if(page==='openings'){previewOpenings(S,esc);toast('帳本已變更，已重新檢查重複代號。')}
   else if(page==='add'){readForm();toast('其他分頁已更新，已保留目前輸入內容。')}
+  else if(page==='deposit'&&!depositDraft.editing){depositDraft.date=today();draw()}
   else if(page==='deposit'){toast('帳本已更新，請回存款頁重新核對餘額。')}
   else if(page==='settings'||Object.hasOwn(preferences,page)){toast('帳本已更新，請重新開啟設定查看最新快照。')}
   else {quick=null;draw()}
@@ -1182,11 +1219,12 @@ await start(()=>{
 // 網址只控制開啟哪一頁，不能從網址帶入或自動寫入持股。
 const launchURL=new URL(location.href);
 const target=launchURL.searchParams.get('open');
-if(['holdings','expense','logos'].includes(target)){
+if(['holdings','expense','logos','savings'].includes(target)){
   launchURL.searchParams.delete('open');
   window.history.replaceState(null,'',launchURL.pathname+launchURL.search+launchURL.hash);
 }
 if(target==='holdings')page='openings';
+if(target==='savings')page='savings';
 if(target==='expense')edit('expense');
 else draw();
 if(target==='logos')openLogos();
