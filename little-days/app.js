@@ -9,7 +9,7 @@ import {recoverable,moveToBin,restoreItem,movements} from './safeguards.js?v=7.7
 import {flow,personLabel,shared,settlement,calcShares,percent,mood,lineAccount,outstanding,paymentGroups,difference,shareChanges,applied,ownCost} from './sharing.js?v=7.6';
 import {receiptText,compact} from './receipt.js?v=7.2';
 import {seal,unpack,sync} from './backup.js?v=7.7';
-import {savingsViews,readDeposit,recordDeposit} from './savings.js?v=7.7';
+import {savingsViews,readDeposit,recordDeposit} from './savings.js?v=7.7.1';
 const $=sel=>document.querySelector(sel),v=name=>$('#'+name)?.value??'',view=$('#view');
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const iconPaths={
@@ -23,6 +23,8 @@ const iconPaths={
   gallery:'M3 3h18v18H3zM3 17l5-5 4 4 4-6 5 7M10 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0',
   home:'M3 10 12 3l9 7v10H3ZM9 20v-7h6v7',
   savings:'M2 9l10-6 10 6H2ZM5 12v6m5-6v6m4-6v6m5-6v6M2 21h20',
+  eye:'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
+  eyeOff:'M3 3l18 18M10 5.2a10 10 0 0 1 2-.2c6.4 0 10 7 10 7a18 18 0 0 1-3.1 4M6.1 7A19 19 0 0 0 2 12s3.6 7 10 7a10 10 0 0 0 5-1.3M9.9 9.9a3 3 0 0 0 4.2 4.2',
   add:'M12 4v16M4 12h16',accounts:'M20 8V5L5 4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16V8H5a2 2 0 0 1-2-2m18 6h-5v4h5',
   settings:'M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0m8 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
   import:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',prev:'m15 6-6 6 6 6',next:'m9 6 6 6-6 6'
@@ -76,6 +78,15 @@ function nameSettings(){
 const signed=n=>(n<0?'−':n>0?'+':'')+whole(Math.abs(n));
 const savingsUI=savingsViews({btn,field,esc,icon,signed});
 let depositDraft=null;
+// 僅在本機記住顯示偏好，不變更帳本、備份或交易版本。
+const maskKey='littleDays.savings.hidden';
+let maskSavings=false;
+try{maskSavings=localStorage.getItem(maskKey)==='1'}catch{/* 無法保存偏好時，這個分頁仍可切換。 */}
+window.addEventListener('storage',event=>{
+  if(event.key!==maskKey)return;
+  maskSavings=event.newValue==='1';
+  if(page==='savings')draw();
+});
 // 儲存前顯示校正幅度。跨日、其他分頁更新時保留輸入，寫入前另核對帳本版本。
 function showDepositPreview(){
   const node=$('#depositPreview'),raw=v('depositAmount');
@@ -666,7 +677,7 @@ function settings(){
     ${btn('recovery',`<span class="prefIcon">${icon('undo')}</span><span>找回紀錄<small>回收區與歷史快照</small></span>${icon('next')}`,'','prefRow')}
     </section>
     ${S.inbox.length?`<section><h2>舊版待確認紀錄</h2>${S.inbox.map(r=>btn('review',esc(r.note||r.date)+' · '+fmt(r.amount),r.id,'full')).join('')}</section>`:''}
-    <div class="foot">LITTLE DAYS　·　7.7　｜　本機帳本 · ${S.entries.length} 筆</div>`;
+    <div class="foot">LITTLE DAYS　·　7.7.1　｜　本機帳本 · ${S.entries.length} 筆</div>`;
 }
 function categories(){
   return `<section><div class="spread"><h2>支出分類</h2>${btn('category','＋ 新增分類','','flat')}</div>
@@ -697,7 +708,7 @@ function backupSettings(){
       ${field('user','WebDAV 使用者名稱','','autocomplete="off"')+field('secret','WebDAV 應用程式密碼','','type="password" autocomplete="off"')}
       ${hint('只連線到你信任的私人伺服器。採整本取代，不自動合併，請先下載最新版本再修改。帳密不寫入帳本。')}
       <div class="actions">${btn('pull','從雲端還原')}${btn('push','上傳加密帳本','','soft')}</div></details></section>
-    <div class="foot">LITTLE DAYS　·　7.7　｜　本機帳本</div>`;
+    <div class="foot">LITTLE DAYS　·　7.7.1　｜　本機帳本</div>`;
 }
 // 連線狀態只更新提示列，避免重建整份表單而影響輸入中的內容。
 function showWarning(){
@@ -708,7 +719,7 @@ function draw(){
   const tab=Object.hasOwn(preferences,page)?'settings':({openings:'stocks',records:'home',recovery:'home',deposit:'savings'})[page]||page;
   document.querySelectorAll('nav button').forEach(b=>{b.classList.toggle('active',b.dataset.key===tab);b.setAttribute('aria-current',b.classList.contains('active')?'page':'false')});
   view.innerHTML=Object.hasOwn(preferences,page)?preferencePage():
-    ({home,records,recovery,savings:()=>savingsUI.list(S),deposit:()=>savingsUI.entry(S,depositDraft),
+    ({home,records,recovery,savings:()=>savingsUI.list(S,maskSavings),deposit:()=>savingsUI.entry(S,depositDraft),
       openings:()=>openingPage({btn,field}),stocks:()=>stocks(S,bookTab==='all'),settings,add:addPage})[page]();
   if(page==='add')updateStockQuote();
 }
@@ -962,11 +973,17 @@ async function action(k,x){
       if(x!=='home')quick=null;
       if(x==='add'&&!form)return edit('expense');
       return go(x);
+    case 'toggleSavings':{
+      maskSavings=!maskSavings;
+      try{localStorage.setItem(maskKey,maskSavings?'1':'0')}catch{/* 此次切換仍有效。 */}
+      draw();$('[data-do="toggleSavings"]').focus({preventScroll:true});return;
+    }
+    case 'revealDeposit':depositDraft.masked=false;return draw();
     case 'deposit':{
       const a=S.accounts.find(a=>a.name===x&&a.kind==='cash');
       check(!x||a,'帳戶已更新，請重新開啟存款頁。');
       const date=today();
-      depositDraft={name:x,date,version:S.version,before:a?balance(S,a,date):null};
+      depositDraft={name:x,date,version:S.version,before:a?balance(S,a,date):null,masked:maskSavings&&a?.opening!=null};
       return go('deposit');
     }
     case 'leaveDeposit':depositDraft=null;return go('savings');

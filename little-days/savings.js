@@ -12,28 +12,36 @@ function sum(items){
 
 // 資料按帳戶分組。點數、信用卡與持股市值不屬於存款，股票交割戶仍顯示帳上現金。
 export function savingsViews({btn,field,esc,icon,signed}){
-  function list(s){
+  function list(s,hidden=false){
     const date=today();
     const items=s.accounts.filter(a=>a.kind==='cash').map(a=>({a,value:balance(s,a,date)}));
     const banks=items.filter(x=>!wallet(x.a)),cash=items.filter(x=>wallet(x.a));
-    const count=items.filter(x=>x.value!==null).length,total=sum(items);
-    const section=(title,rows)=>!rows.length?'':`<section class="savingList">
-      <div class="spread"><h2>${title}</h2><small>${sum(rows)===null?'未設定':'NT$ '+sum(rows)}</small></div>
-      ${rows.map(({a,value})=>{
-        const checked=a.deposits?.at(-1);
-        const info=checked?'<small>上次記錄 '+dateText(checked.date)+'</small>':'';
-        const amount=value===null?'<span class="setSaving">設定餘額</span>':'<strong>'+fmt(value)+'</strong>';
-        return btn('deposit','<span>'+esc(a.name)+info+'</span>'+amount+icon('next'),a.name,'savingRow');
-      }).join('')}</section>`;
+    // 所有金額一律用等長圓點取代，隱藏時不將原始金額放進畫面或無障礙標籤。
+    const money=value=>hidden?'<span class="balanceMask" role="img" aria-label="金額已隱藏">••••••</span>':value;
+    const total=sum(items),action=hidden?'顯示存款金額':'隱藏存款金額';
+    const section=(title,rows)=>{
+      if(!rows.length)return '';
+      const subtotal=sum(rows);
+      return `<section class="savingList">
+        <div class="spread"><h2>${title}</h2><small>${subtotal===null?'未設定':'NT$ '+money(subtotal)}</small></div>
+        ${rows.map(({a,value})=>{
+          const amount=value===null?'<span class="setSaving">設定餘額</span>':'<strong>'+money(fmt(value))+'</strong>';
+          return btn('deposit','<span>'+esc(a.name)+'</span>'+amount+icon('next'),a.name,'savingRow');
+        }).join('')}</section>`;
+    };
     return `<section class="savingTotal">
-      <div class="spread"><h2>存款與現金</h2><small>${dateText(date)}</small></div>
-      <div class="savingValue">${total===null?'尚未設定餘額':'<span>NT$</span> '+total}</div>
-      <div class="spread"><small>${count?'已計入 '+count+' / '+items.length+' 個帳戶':'點選下方帳戶，填入目前餘額'}</small>
+      <div class="spread"><div class="savingTitle"><h2>存款與現金</h2>
+        <button type="button" data-do="toggleSavings" class="icon flat" aria-label="${action}" title="${action}">${icon(hidden?'eyeOff':'eye')}</button></div>
         ${btn('deposit','＋ 新增帳戶','','flat')}</div>
+      <div class="savingValue">${total===null?'尚未設定餘額':'<span>NT$</span> '+money(total)}</div>
     </section>`+section('存款帳戶',banks)+section('現金與錢包',cash);
   }
   function entry(s,draft){
     const a=s.accounts.find(a=>a.name===draft.name&&a.kind==='cash');
+    // 隱藏時避免誤觸列項就露出餘額紀錄。單獨查看一個帳戶，返回時仍保持遮蔽。
+    if(a&&draft.masked)return `<section class="savingEdit">
+      <div class="spread"><h2>${esc(a.name)}</h2>${btn('leaveDeposit','返回','','bare')}</div>
+      ${btn('revealDeposit',icon('eye')+'顯示此帳戶餘額','','soft full')}</section>`;
     const n=a?balance(s,a,draft.date):null;
     const changes=a?s.entries.reduce((v,e)=>v+(e.date<=draft.date?flow(e,a.name):0),0):0;
     const log=a?.deposits||[];

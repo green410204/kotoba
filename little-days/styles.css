@@ -247,13 +247,18 @@ dialog{padding:10px;border:0;border-radius:15px;max-width:min(96vw,740px);max-he
 #monthly>.spread>small{margin-right:auto}
 
 /* 餘額總計只加總已有資料的帳戶，未填帳戶保留可直接點按的設定入口。 */
-.savingTotal{background:linear-gradient(118deg,#e5ecdc,#f2f1dc);border-color:#dbe3ca;color:#324e36;padding-bottom:9px}
-.savingTotal small,.savingTotal .flat{color:#50664a}
-.savingTotal>.spread:first-child{margin-bottom:6px}
-.savingTotal>.spread:last-child{border-top:1px solid #576a4a26;margin:15px 0 0;gap:4px}
+.savingTotal{background:linear-gradient(118deg,#e5ecdc,#f2f1dc);border-color:#dbe3ca;color:#324e36;padding-block:12px 19px}
+.savingTotal .flat{color:#50664a}
+.savingTotal>.spread:first-child{margin:0 0 3px;gap:4px;flex-wrap:wrap}
 .savingTotal button{flex-shrink:0;font-size:13px}
+.savingTitle{display:flex;align-items:center}
+/* 圖示靠近標題，點按範圍保留 44 像素。 */
+.savingTitle .icon{border-radius:50%}
+.savingTitle .icon:active{background:#50664a15}
+.savingTitle svg{width:21px;height:21px}
 .savingValue{font-size:clamp(24px,7.7vw,36px);font-weight:720;letter-spacing:-.6px;line-height:1.3}
-.savingValue span{font-size:17px;letter-spacing:0}
+.savingValue>span:first-child{font-size:17px;letter-spacing:0}
+.balanceMask{letter-spacing:.11em;white-space:nowrap}
 .savingList{padding-block:14px 6px}
 .savingList>.spread:first-child{margin-bottom:3px;flex-wrap:wrap}
 .savingList small{text-align:right}
@@ -261,11 +266,10 @@ dialog{padding:10px;border:0;border-radius:15px;max-width:min(96vw,740px);max-he
 .savingRow+.savingRow{border-top:1px solid #eee8dd}
 .savingRow svg{width:16px;color:#9b9883}
 .savingRow strong{text-align:right;font-size:16px}
-.savingRow small{font-weight:400;font-size:12px;text-align:left;margin-top:3px}
 .savingRow .setSaving{font-size:13px;background:#edf2e5;color:#466448;border-radius:10px;padding:6px 9px}
 .savingEdit>small{margin-top:8px}
 .savingEdit #depositAmount{font-size:22px;text-align:center;color:var(--green);font-weight:650}
 #depositPreview{color:var(--green)}
 #depositPreview:empty{display:none}
 .savingLog .line{font-size:14px}
-@media(max-width:365px){.savingRow{font-size:14px;gap:5px}.savingRow strong{font-size:15px}.savingList h2{font-size:16px}.savingTotal small{font-size:12px}}
+@media(max-width:365px){.savingRow{font-size:14px;gap:5px}.savingRow strong{font-size:15px}.savingList h2{font-size:16px}}
