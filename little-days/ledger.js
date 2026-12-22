@@ -1,5 +1,5 @@
 import {portfolio,incomeSources} from './invest.js?v=7.2';
-import {flow,validateShares,validateLinks,shared,shareChanges} from './sharing.js?v=7.4';
+import {flow,validateShares,validateLinks,shared,shareChanges,ownCost} from './sharing.js?v=7.6';
 // 欄位名稱沿用原帳本。金額輸入以元顯示，運算一律使用整數分，點數限整點。
 export const defaults=['中信 LINE Pay 金融卡','國泰・日常花費','國泰・大額支出','國泰・存款＋股票','國泰・緊急預備金','CUBE 信用卡','LINE 錢包','現金','LINE POINTS','小樹點'];
 export const types={expense:'支出',stock:'股票',advance:'代墊',payback:'已還款',redeem:'點數折抵',income:'收入',repay:'收回代墊／分帳',refund:'消費退款',reward:'回饋入點',transfer:'轉帳'};
@@ -24,7 +24,7 @@ export function preferredAccount(s,cat){
   return choices.includes(name)?name:choices[0]||'';
 }
 export const balance=(s,a)=>a.opening===null&&a.kind!=='credit'?null:(cents(a.opening)+s.entries.reduce((v,e)=>v+flow(e,a.name),0))/100;
-export const cost=(e,changes)=>shared(e)?cents(e.own)+(changes?.get(e.id)||0):e.type==='expense'?cents(e.amount):e.type==='refund'?-cents(e.amount):0;
+export const cost=(e,changes)=>shared(e)?ownCost(e.own,changes?.get(e.id)):e.type==='expense'?cents(e.amount):e.type==='refund'?-cents(e.amount):0;
 export const inflow=t=>['income','reward','refund','repay'].includes(t);
 export const points=t=>['reward','redeem'].includes(t);
 export const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -47,11 +47,12 @@ export function totals(entries,book=entries){
 export function normalize(raw){
   const s=clone(raw);
   check(s&&Array.isArray(s.entries)&&s.accounts?.length&&Array.isArray(s.accounts)&&Array.isArray(s.cats)&&s.cats.length,'這份檔案缺少帳戶、分類或交易。');
-  check(!s.schemaVersion||s.schemaVersion<=6,'這份備份來自較新的版本，請先更新。');
+  check(!s.schemaVersion||s.schemaVersion<=8,'這份備份來自較新的版本，請先更新。');
   s.rules??={}; s.checks??={}; s.inbox??=[]; s.removed??=[];
   // 有新式分帳紀錄才升級，防止舊分頁忽略調整後的尾差或取消手動金額。
   const revised=e=>e?.applied!=null||e?.split==='equal'&&(e.precision!=null||e.people?.some(p=>p.fixed));
-  s.schemaVersion=s.schemaVersion===6||s.entries.some(revised)||Array.isArray(s.removed)&&s.removed.some(r=>revised(r?.entry))?6:5;
+  const adjusted=s.entries.some(revised)||(Array.isArray(s.removed)&&s.removed.some(r=>revised(r?.entry)));
+  s.schemaVersion=Math.max(s.schemaVersion||0,adjusted?6:5);
   check(Array.isArray(s.removed)&&s.removed.every(r=>r?.entry&&typeof r.entry.id==='string'&&validDay(r.entry.date)&&okMoney(r.entry.amount)&&Number.isInteger(r.index)),'回收區資料不完整，未更動帳本。');
   s.pet??={name:'小米',budget:0,limit:20};
   check(typeof s.pet.name==='string'&&s.pet.name.trim()&&okMoney(s.pet.budget)&&s.pet.budget>=0&&Number.isInteger(s.pet.limit)&&s.pet.limit>=1&&s.pet.limit<=99,'請檢查貓咪名稱、每月預算與提醒比例。');
@@ -78,7 +79,7 @@ export function normalize(raw){
   for(const e of s.entries){
     check(str(e?.id)&&!refs.has(e.id)&&Object.hasOwn(types,e.type)&&validDay(e.date),'交易編號、類型或日期有誤。');
     refs.set(e.id,e);
-    check(okMoney(e.amount)&&(e.amount>0||e.type==='stock'&&e.trade==='opening'&&e.amount===0||e.type==='expense'&&e.amount===0&&e.line>0)&&(!points(e.type)||Number.isInteger(e.amount)),'請輸入正數，金額可至小數第二位，點數限整數。');
+    check(okMoney(e.amount)&&(e.amount>0||e.amount===0&&e.balanceState==='settled'||e.type==='stock'&&e.trade==='opening'&&e.amount===0||e.type==='expense'&&e.amount===0&&e.line>0)&&(!points(e.type)||Number.isInteger(e.amount)),'請輸入正數，金額可至小數第二位，點數限整數。');
     const from=accounts.get(e.from),to=accounts.get(e.to);
     const cash=x=>['cash','credit'].includes(x);
     validateShares(e);
@@ -93,7 +94,9 @@ export function normalize(raw){
     check(valid[e.type],'請確認交易的付款及入帳帳戶，轉出與轉入須不同。');
     if(e.type==='advance')check(okMoney(e.own)&&e.own>=0&&e.own<=e.amount,'自己負擔的金額需在零與代墊總額之間。');
     if(e.adjust!=null)check(okMoney(e.adjust)&&(!e.adjust||(e.type==='transfer'&&to==='credit'&&cents(e.amount)+cents(e.adjust)>0)),'請確認卡費差額。');
-    if(e.photo)check(typeof e.photo==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(e.photo),'無法讀取明細照片。');
+    const validPhoto=x=>typeof x==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(x);
+    if(e.photo)check(validPhoto(e.photo),'無法讀取明細照片。');
+    if(e.extraPhotos!=null)check(e.photo&&Array.isArray(e.extraPhotos)&&e.extraPhotos.every(validPhoto),'附加照片無法讀取。');
     if(e.items)check(Array.isArray(e.items)&&e.items.every(i=>typeof i.name==='string'&&(i.price===''||okMoney(i.price))),'請確認品名與明細金額。');
     if(e.invoice){
       check(/^[A-Z]{2}-\d{8}$/.test(e.invoice)&&!codes.has(e.invoice),'發票號碼重複或格式有誤。');
@@ -102,6 +105,14 @@ export function normalize(raw){
     for(const k of ['note','tags','cat','source'])check(e[k]==null||typeof e[k]==='string','交易文字欄位格式有誤。');
   }
   validateLinks(s.entries,refs);
+  // 舊版會拒絕整筆代墊的差額，以及超過自付金額的多收款。僅這些帳本需要新版。
+  for(const [id,delta] of shareChanges(s.entries)){
+    const source=refs.get(id),actual=cents(source.own)+delta;
+    if(source.type==='advance'||actual<0||actual>cents(source.amount))s.schemaVersion=Math.max(7,s.schemaVersion);
+  }
+  // 明確結清狀態及多張照片不得交給只懂單張照片的舊分頁覆寫。
+  const latest=e=>e?.balanceState||e?.extraPhotos?.length;
+  if(s.schemaVersion===8||s.entries.some(latest)||s.removed.some(r=>latest(r.entry)))s.schemaVersion=8;
   portfolio(s.entries);
   return s;
 }

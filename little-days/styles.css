@@ -172,11 +172,10 @@ dialog{padding:10px;border:0;border-radius:15px;max-width:min(96vw,740px);max-he
 @media(max-width:360px){#logoPicker{padding-inline:12px}.logoGrid{gap:4px}.logoGrid button{font-size:11px;padding:4px}}
 
 
-/* 把自己的金額和對象的金額分開，手機上保留完整的小數和數字鍵盤。 */
+/* 把自己的金額和對象的金額分開，手機上直接使用數字鍵盤。 */
 .shareTools{margin:12px 0 4px}
-.shareTools .actions{gap:5px;margin:0}
-.shareTools .actions button{padding:6px 10px;min-height:38px;font-size:13px}
-.shareTools>.spread{margin:0 0 6px}
+.shareTools .spread button{padding:6px 10px;min-height:38px;font-size:13px}
+.shareTools>.spread:has(button){margin:0 0 6px}
 .shareTools .ownShare{display:grid;grid-template-columns:1fr minmax(104px,43%);align-items:center;gap:6px;margin-top:9px;padding-bottom:10px;border-bottom:1px solid var(--stroke)}
 .ownShare input{margin:0}
 .splitBox:has(.shareTools) .personRow{display:grid;grid-template-columns:minmax(0,1fr) minmax(104px,38%) auto;gap:6px}
@@ -185,8 +184,54 @@ dialog{padding:10px;border:0;border-radius:15px;max-width:min(96vw,740px);max-he
 .splitGap b{display:block;margin-bottom:2px}
 .splitGap .toggle{margin-top:4px;padding-top:6px;border-top:1px solid #506b5233}
 @media(max-width:350px){
-  .shareTools .actions button{padding-inline:6px}
+  .shareTools .spread button{padding-inline:6px}
   .splitBox:has(.shareTools) .personRow{gap:4px}
   .splitBox:has(.shareTools) .personRow button{padding-inline:2px}
   .splitBox:has(.shareTools) .personRow .choosePerson{min-width:0}
 }
+
+/* 首頁收款欄保留一元微調與完整數字輸入，窄螢幕也能直接確認。 */
+.collect .quickAmount{display:grid;grid-template-columns:48px minmax(0,1fr) 48px;gap:8px;align-items:stretch;margin-top:6px}
+.collect .quickAmount input{margin:0;text-align:center;font-weight:650;font-size:20px;padding-inline:4px;color:var(--green)}
+.quickAmount button{font-size:17px;padding:0}
+.collect .spread:has(button){margin:12px 0 0}
+.collect .primary{min-width:44%;padding-block:11px}
+.collect .splitGap{margin-bottom:0}
+.collect .toggle{font-size:14px}
+
+/* 金額整列置中，附件移至所有表單末端。按鈕保持同一層級，沒有自動結清的預設值。 */
+.entry .captureRow{display:block}
+.entry .captureRow .amountBox{grid-template-columns:minmax(0,1fr);position:relative}
+.entry .captureRow .amountBox span{position:absolute;left:16px}
+.entry .captureRow .amountBox input{padding:0 38px;text-align:center;width:100%}
+.paymentActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:16px}
+.paymentActions button,.collect .paymentActions button{font-size:16px;padding:12px 5px;min-height:50px}
+.paymentActions button.soft{border:1px solid #d2dfc6}
+.morePayment{font-size:13px;margin-top:4px}
+.morePayment+.paymentActions{margin-top:4px}
+.paymentHistory{background:#f6f3eb;color:var(--green);border-radius:15px;padding:10px 14px;margin:13px 0 0;font-size:14px}
+.paymentHistory>.spread{margin-bottom:5px;flex-wrap:wrap;gap:4px}
+.paymentHistory .paymentLine{display:flex;align-items:center;justify-content:space-between;gap:6px;border-top:1px solid #e3dfd4;color:var(--ink);font-size:14px;font-weight:500;padding:8px 0;width:100%;min-height:38px;border-radius:0}
+.paymentHistory button.paymentLine{min-height:44px}
+.paymentHistory button.paymentLine b::after{content:" ›";color:var(--muted)}
+.paymentHistory .paymentLine:last-child{padding-bottom:2px}
+.splitGap{display:flex;align-items:baseline;gap:3px 9px;flex-wrap:wrap;background:#edf1e6;color:var(--green);padding:9px 12px;margin-top:8px;border-radius:12px}
+.splitGap b{font-size:14px;margin:0}
+.attachments{margin:16px 0 0}
+.uploadDetails{gap:7px;color:var(--green);background:#f7f8f2;min-height:46px;border:1px dashed #b3c2a5;font-size:15px}
+#photoPicker{color:var(--ink);width:min(88vw,370px);background:var(--white);padding:20px 20px 8px;text-align:center;border-radius:22px}
+#photoPicker .capture{height:50px;font-size:16px;flex-direction:row;gap:8px;margin:13px 0 0}
+#photoPicker button{margin-top:5px}
+.receiptPhotos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.receiptPhotos>div{text-align:center}
+.receiptPhotos .photoLink{width:100%;height:auto;padding:0;display:block;overflow:hidden;border-radius:12px;background:#faf8f2}
+.receiptPhotos .photoLink img{display:block;width:100%;height:auto;aspect-ratio:1;object-fit:cover}
+.receiptPhotos button.bare{min-height:38px;font-size:13px;padding:5px 8px}
+@media(max-width:350px){
+  .entry .captureRow .amountBox input{font-size:22px}
+  .paymentHistory{padding:10px}
+  .paymentActions button,.collect .paymentActions button{font-size:15px}
+}
+/* 原始帳目下的還款紀錄依人員分開顯示。 */
+.sourceHistory{margin-top:16px;font-size:14px}
+.sourceHistory .paymentHistory{margin-top:6px}

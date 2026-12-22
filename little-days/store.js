@@ -1,5 +1,5 @@
 // IndexedDB 的讀寫交易會跨分頁排序。讀取、套用單次變更、保存舊版在同一個交易內完成。
-import {normalize,check,id,fresh,clone,same} from './ledger.js?v=7.4';
+import {normalize,check,id,fresh,clone,same} from './ledger.js?v=7.6';
 const key='littleDaysV3', old='littleDaysPrevious';
 let db,channel,opening,hadLedger=false;
 export let warning='', history=[], broken='',state=fresh();
@@ -70,10 +70,16 @@ function fallback(){
 // 同一張照片在十次快照中只保留一份，匯出備份時再帶回每筆紀錄。
 function packPhotos(pack){
   const pool=[],indices=new Map();
+  // 所有附件共用去重表，單張照片仍沿用舊欄位，備份時還原完整影像。
+  const indexOfPhoto=photo=>{
+    if(!indices.has(photo)){indices.set(photo,pool.length);pool.push(photo)}
+    return indices.get(photo);
+  };
   const foldEntry=e=>{
     if(!e.photo)return e;
-    if(!indices.has(e.photo)){indices.set(e.photo,pool.length);pool.push(e.photo)}
-    return {...e,photo:indices.get(e.photo)};
+    const copy={...e,photo:indexOfPhoto(e.photo)};
+    if(e.extraPhotos)copy.extraPhotos=e.extraPhotos.map(indexOfPhoto);
+    return copy;
   };
   const fold=s=>({...s,entries:s.entries.map(foldEntry),removed:(s.removed||[]).map(r=>({...r,entry:foldEntry(r.entry)}))});
   return {state:fold(pack.state),history:pack.history.map(fold),pool};
@@ -82,6 +88,7 @@ function expand(pack){
   if(!pack?.pool)return pack;
   for(const s of [pack.state,...pack.history])for(const e of [...s.entries,...(s.removed||[]).map(r=>r.entry)]){
     if(typeof e.photo==='number')e.photo=pack.pool[e.photo];
+    if(Array.isArray(e.extraPhotos))e.extraPhotos=e.extraPhotos.map(x=>typeof x==='number'?pack.pool[x]:x);
   }
   return {state:pack.state,history:pack.history};
 }
@@ -181,7 +188,7 @@ export async function write(action,replace=false,removeId=null){
     if(broken&&!localStorage.getItem('littleDaysDamaged'))localStorage.setItem('littleDaysDamaged',broken);
     const mirrorEntry=e=>{
       if(!e.photo)return e;
-      const {photo,...left}=e;return {...left,photoOmitted:true};
+      const {photo,extraPhotos,...left}=e;return {...left,photoOmitted:true};
     };
     const mirror=s=>({...s,entries:s.entries.map(mirrorEntry),removed:(s.removed||[]).map(r=>({...r,entry:mirrorEntry(r.entry)}))});
     localStorage.setItem(old,JSON.stringify(mirror(history[0])));

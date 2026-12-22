@@ -10,17 +10,10 @@ export function mood(s,t,annual=false,cashChange=t.income-t.net){
   const base=budget||t.income,left=budget?budget-t.net:cashChange;
   return {base,left,budget,face:left<0?'sad':(!base&&!left)?'wave':left<=base*percent(s)/100?'worry':'happy'};
 }
-// 以實付金額分攤。整元帳單先按整元均分，小數帳單按分均分，尾差依序分給自己、第一人等。
-export function divide(total,n,precision='auto'){
-  // 指定整元時，原帳單不足一元的餘額留給自己。未指定沿用舊分配法。
-  if(precision==='whole'&&total%100){
-    const parts=divide(total-total%100,n,'whole');
-    parts[0]+=total%100;
-    return parts;
-  }
-  const unit=precision!=='cent'&&total%100===0?100:1;
-  const units=total/unit,share=Math.floor(units/n),extra=units-share*n;
-  return Array.from({length:n},(_,i)=>(share+(i<extra?1:0))*unit);
+// 儲存與計算仍以分為單位。均分只分配整元，餘數依序從自己開始每人多一元。
+export function divide(total,n){
+  const dollars=Math.floor(total/100),each=Math.floor(dollars/n),extra=dollars%n;
+  return Array.from({length:n},(_,i)=>(each+(i<extra?1:0))*100);
 }
 export function calcShares(f,total){
   const people=(f.people||[]).map(p=>({id:p.id,name:p.name.trim(),amount:Number(String(p.amount??0).replaceAll(',',''))}));
@@ -30,7 +23,7 @@ export function calcShares(f,total){
     else if(people.length===1)people[0].amount=total/100;
   }else if(f.split==='equal'){
     // 自動值只負責建議。每個人可以個別指定金額，未指定者繼續依總額和人數均分。
-    const parts=divide(total,people.length+1,f.precision);
+    const parts=divide(total,people.length+1);
     people.forEach((p,i)=>{
       const src=f.people[i],fixed=src.equalAmount??(src.fixed?src.amount:null);
       if(fixed!=null){
@@ -74,19 +67,38 @@ export function shareChanges(entries){
   }
   return changes;
 }
-export function outstanding(s,ignore=''){
-  const paid=new Map();
+// 每次還款都是獨立的一筆。按原單、對象識別碼與方向分組，不能靠姓名配對。
+export const paymentKey=(link,person,kind)=>JSON.stringify([link,person,kind]);
+export function paymentGroups(s,ignore=''){
+  const groups=new Map();
+  let editing='';
   for(const x of s.entries){
-    if(!settlement(x)||x.id===ignore)continue;
-    const k=JSON.stringify([x.link,x.person,x.type]);
-    paid.set(k,(paid.get(k)||0)+applied(x));
+    if(!settlement(x))continue;
+    const k=paymentKey(x.link,x.person,x.type);
+    if(x.id===ignore){editing=k;continue}
+    if(!groups.has(k))groups.set(k,[]);
+    groups.get(k).push(x);
   }
-  return s.entries.flatMap(e=>obligations(e).map(p=>({...p,e,left:p.due-(paid.get(JSON.stringify([e.id,p.id,p.kind]))||0)}))).filter(p=>p.left>0);
+  return s.entries.flatMap(e=>obligations(e).map(p=>{
+    const key=paymentKey(e.id,p.id,p.kind),history=groups.get(key)||[];
+    let left=p.due,received=0,decision=0,held=false;
+    for(const row of history){
+      left-=applied(row);
+      received+=c(row.amount);
+      // 還款日可以回填。以最近一次按下的結清決定為準，不受補登日期影響。
+      if(row.decision>decision){decision=row.decision;held=row.balanceState==='pending'}
+    }
+    return {...p,e,left,received,history,decision,open:left>0||held,editing:editing===key};
+  }));
 }
+export const outstanding=(s,ignore='')=>paymentGroups(s,ignore).filter(p=>p.open||p.editing);
 export function validateShares(e){
   if(e.line)ensure(e.type==='expense'&&lineAccount(e.from)&&Number.isSafeInteger(e.line)&&e.line>0,'LINE POINTS 折抵只適用 LINE Pay，請使用整數點。');
+  if(e.balanceState!=null||e.decision!=null){
+    ensure(settlement(e)&&['pending','settled'].includes(e.balanceState)&&Number.isSafeInteger(e.decision)&&e.decision>0,'還款狀態有誤。');
+  }
   if(e.applied!=null){
-    ensure(settlement(e)&&Number.isFinite(e.applied)&&e.applied>0&&e.applied<1e12&&Math.abs(c(e.applied)-e.applied*100)<.0001,'請確認這次結清的原分帳金額。');
+    ensure(settlement(e)&&Number.isFinite(e.applied)&&(e.applied>0||e.applied===0&&e.balanceState)&&e.applied<1e12&&Math.abs(c(e.applied)-e.applied*100)<.0001,'請確認這次結清的原應收或應還金額。');
   }
   if(!shared(e))return;
   ensure(['expense','advance'].includes(e.type)&&Array.isArray(e.people)&&e.people.length,'請新增分帳對象。');
@@ -104,14 +116,11 @@ export function validateLinks(entries,refs){
   for(const x of entries.filter(settlement)){
     const source=refs.get(x.link),p=source&&obligations(source).find(p=>p.id===x.person&&p.kind===x.type);
     ensure(p,'請依序選擇對應帳目與人員。已有收付款的對象不可移除或改變付款方向。');
-    ensure(x.applied==null||source.type==='expense'&&source.split,'只有分帳款能按實際金額調整結清。');
     const key=JSON.stringify([x.link,x.person,x.type]),n=(paid.get(key)||0)+applied(x);
     ensure(n<=p.due,'收付款超過該人的未結金額，請核對分帳及已收還款。');
     paid.set(key,n);
   }
-  // 避免手誤造成負的個人負擔，也避免別人先付時自己還得比整筆消費多。
-  for(const [id,change] of shareChanges(entries)){
-    const source=refs.get(id),own=c(source.own)+change;
-    ensure(own>=0&&own<=c(source.amount),'調整後自己負擔的金額須在 0 元和整筆實付之間，請核對金額。');
-  }
 }
+// 實收可能超過整筆代墊或自己的分攤。帳戶保留全額，個人支出最低為零。
+// 依原單加總所有已結清的差額後再計算，避免結果隨還款順序變化。
+export const ownCost=(own,change=0)=>Math.max(0,c(own)+change);
