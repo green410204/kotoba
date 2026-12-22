@@ -190,10 +190,9 @@ dialog{padding:10px;border:0;border-radius:15px;max-width:min(96vw,740px);max-he
   .splitBox:has(.shareTools) .personRow .choosePerson{min-width:0}
 }
 
-/* 首頁收款欄保留一元微調與完整數字輸入，窄螢幕也能直接確認。 */
-.collect .quickAmount{display:grid;grid-template-columns:48px minmax(0,1fr) 48px;gap:8px;align-items:stretch;margin-top:6px}
+/* 還款金額整列置中，整個欄位都可以點選修改。 */
+.collect .quickAmount{margin-top:6px}
 .collect .quickAmount input{margin:0;text-align:center;font-weight:650;font-size:20px;padding-inline:4px;color:var(--green)}
-.quickAmount button{font-size:17px;padding:0}
 .collect .spread:has(button){margin:12px 0 0}
 .collect .primary{min-width:44%;padding-block:11px}
 .collect .splitGap{margin-bottom:0}
@@ -238,3 +237,35 @@ dialog{padding:10px;border:0;border-radius:15px;max-width:min(96vw,740px);max-he
 /* 原始帳目下的還款紀錄依人員分開顯示。 */
 .sourceHistory{margin-top:16px;font-size:14px}
 .sourceHistory .paymentHistory{margin-top:6px}
+
+/* 待收款列表只保留原支出入口及收款勾選，分次紀錄集中在原支出。 */
+.dueSource{border:none;background:none;text-align:left;display:block;font-size:15px;padding:0;border-radius:4px;flex:1}
+.dueSource small{font-weight:400}
+.dueSource svg{width:14px;height:14px;vertical-align:-2px}
+.paymentLine b{flex-shrink:0;max-width:52%;text-align:right}
+#monthly{scroll-margin-top:12px}
+#monthly>.spread>small{margin-right:auto}
+
+/* 餘額總計只加總已有資料的帳戶，未填帳戶保留可直接點按的設定入口。 */
+.savingTotal{background:linear-gradient(118deg,#e5ecdc,#f2f1dc);border-color:#dbe3ca;color:#324e36;padding-bottom:9px}
+.savingTotal small,.savingTotal .flat{color:#50664a}
+.savingTotal>.spread:first-child{margin-bottom:6px}
+.savingTotal>.spread:last-child{border-top:1px solid #576a4a26;margin:15px 0 0;gap:4px}
+.savingTotal button{flex-shrink:0;font-size:13px}
+.savingValue{font-size:clamp(24px,7.7vw,36px);font-weight:720;letter-spacing:-.6px;line-height:1.3}
+.savingValue span{font-size:17px;letter-spacing:0}
+.savingList{padding-block:14px 6px}
+.savingList>.spread:first-child{margin-bottom:3px;flex-wrap:wrap}
+.savingList small{text-align:right}
+.savingRow{display:grid;grid-template-columns:minmax(0,1fr) auto 15px;gap:8px;width:100%;min-height:56px;background:none;text-align:left;border:none;border-radius:0;padding:13px 0;font-size:15px;font-weight:550}
+.savingRow+.savingRow{border-top:1px solid #eee8dd}
+.savingRow svg{width:16px;color:#9b9883}
+.savingRow strong{text-align:right;font-size:16px}
+.savingRow small{font-weight:400;font-size:12px;text-align:left;margin-top:3px}
+.savingRow .setSaving{font-size:13px;background:#edf2e5;color:#466448;border-radius:10px;padding:6px 9px}
+.savingEdit>small{margin-top:8px}
+.savingEdit #depositAmount{font-size:22px;text-align:center;color:var(--green);font-weight:650}
+#depositPreview{color:var(--green)}
+#depositPreview:empty{display:none}
+.savingLog .line{font-size:14px}
+@media(max-width:365px){.savingRow{font-size:14px;gap:5px}.savingRow strong{font-size:15px}.savingList h2{font-size:16px}.savingTotal small{font-size:12px}}
