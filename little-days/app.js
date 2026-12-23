@@ -14,6 +14,7 @@ import {areas,areaOf,savingsViews,readDeposit,recordDeposit} from './savings.js?
 const $=sel=>document.querySelector(sel),v=name=>$('#'+name)?.value??'',view=$('#view');
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const iconPaths={
+  search:'M20.5 20.5 16 16M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0',
   refresh:'M20 10a8 8 0 1 0-2 7M20 4v6h-6',
   stocks:'M3 3v17h18M7 16v-2m5 2v-5m5 5V9M6 10l5-4 4 1 5-4',
   categories:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
@@ -155,7 +156,7 @@ async function undoOne(key){
   const similar=S.entries.some(x=>x.date===e.date&&x.type===e.type&&x.amount===e.amount&&x.from===e.from&&x.to===e.to);
   if((similar||target.source==='歷史快照')&&!confirm((similar?'帳本內已有同日同額的類似紀錄。':'')+'只復原 '+e.date+' 的「'+displayName(e)+'」 '+fmt(e.amount)+(points(e.type)?' 點':' 元')+'？'))return;
   await write(s=>{restoreItem(s,target)});
-  lastRemoved='';filter=term='';allDates=true;go('records');toast('已復原這筆紀錄，其他交易保留。');
+  lastRemoved='';filter=term='';allDates=true;showMonthly();toast('已復原這筆紀錄，其他交易保留。');
 }
 async function removeOne(){
   const target=clone(original);
@@ -165,7 +166,7 @@ async function removeOne(){
   await write(s=>{moveToBin(s,target)},false,target.id);
   lastRemoved=target.id;form=original=review=quick=null;perType={};
   // 沿用原本的年報、月份及搜尋條件，避免其他月份的資料突然從畫面消失。
-  go('records');
+  showMonthly();
 }
 
 function toast(t,err=false){
@@ -209,7 +210,7 @@ function reminders(){
   return `<section class="reminders"><div class="spread"><h2>代墊與分帳</h2><small>所有月份 · ${dueLines.length} 筆</small></div>${['repay','payback'].map(kind=>{
     const list=dueLines.filter(r=>r.kind===kind),incoming=kind==='repay';
     if(!list.length)return '';
-    return `<div class="spread balanceHead"><b>${incoming?'待收款':'待還款'}</b><b>NT$ ${whole(list.reduce((n,p)=>n+p.left,0))}</b></div>${list.map(p=>{
+    return `${list.map(p=>{
       const i=dueLines.indexOf(p),active=quick?.dueSnapshot===dueSnapshot(p);
       // 提醒只顯示未結餘額。點左側原單即可查看該筆支出的分次還款。
       return `<div class="due"><div class="spread"><button class="dueSource" data-do="source" data-key="${esc(p.e.id)}"><b>${esc(p.name)} · ${whole(p.left)} 元</b><small>${p.e.date.slice(5).replace('-','/')}　${esc(p.e.note||p.e.cat||'未命名')} · ${p.e.type==='advance'?'代墊':'分帳'} ${icon('next')}</small></button>
@@ -218,44 +219,77 @@ function reminders(){
     }).join('')}`;
   }).join('')}</section>`;
 }
+// 依本機日期選一句，持久化的只有選句序號。相鄰兩天避免同句，分類內容依目前報表重新核對。
+let dailyPick=null;
+function dailyLine(cats){
+  const date=today(),top=[...cats].filter(([k,n])=>n>0&&k!=='未分類'&&k.length<=6).sort((a,b)=>b[1]-a[1])[0]?.[0];
+  const lines=['小錢也有自己的去處。','記一筆，心裡有底。','今天也慢慢來，喵。','想買的，先睡一晚再決定。','先留一點給明天的自己。','今天的零錢，回家了嗎？','偶爾犒賞自己也很好。','記得看看昨天的小額支出。','一天一筆，慢慢累積。','喝口水，陪你對對帳。'];
+  const period=annual?'這一年':'這個月';
+  if(top){
+    lines[0]=period+'花最多的是'+top+'。';
+    lines[7]=top+'是'+period+'的支出大宗。';
+  }
+  if(dailyPick?.date!==date){
+    const key='littleDays.dailyLine.1';
+    try{dailyPick=JSON.parse(localStorage.getItem(key))||dailyPick}catch{}
+    if(dailyPick?.date!==date||!Number.isInteger(dailyPick?.i)||!lines[dailyPick.i]){
+      const choices=lines.map((_,i)=>i).filter(i=>i!==dailyPick?.i);
+      dailyPick={date,i:choices[Math.floor(Math.random()*choices.length)]};
+      try{localStorage.setItem(key,JSON.stringify(dailyPick))}catch{/* 儲存受限時，當日仍沿用記憶體內的選句。 */}
+    }
+  }
+  return lines[dailyPick.i];
+}
+// 跨日只換小語，不重建正在搜尋或輸入還款金額的首頁。
+function updateLine(){
+  const line=$('.hero .meta');
+  if(line&&dailyPick?.date!==today())line.textContent=dailyLine(totals(visible(),S.entries).cats);
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateLine()});
+setInterval(updateLine,60000);
 function hero(es,t){
   const {change}=movements(S,es);
-  // 生活結餘扣除股票交割的影響，另列含交割的現金總異動，避免買進讓貓咪誤報超支。
+  // 生活結餘扣除股票交割的影響，避免買進讓貓咪誤報超支。
   const investing=investmentChange(es);
   const {base,budget,left,face}=mood(S,t,annual,change-investing);
-  const words={wave:'今天一起記一筆吧',happy:'還有餘裕，喵！',worry:'快見底了，留一點喔',sad:'超出 '+whole(-left)+' 元了，喵…'};
   const owed=outstanding(S).filter(p=>p.kind==='repay').reduce((n,p)=>n+p.left,0);
-  return bar()+`<section class="hero tone-${face}"><div class="heroTop"><div>
+  return bar()+`<section class="hero tone-${left<0?'negative':left>0?'positive':'zero'}"><div class="heroTop"><div>
     <div class="kicker">${annual?'年度':'當月'}${budget?'預算剩餘':investing?'生活結餘':'現金結餘'}</div>
     <div class="amount"><span>NT$</span> ${whole(left)}</div>
-    <div class="meta">${esc(S.pet.name)} · ${words[face]}</div></div>
+    <div class="meta">${esc(dailyLine(t.cats))}</div></div>
     <button class="petButton" data-do="pet" aria-label="調整貓咪與預算">${kitty(face,'heroPet')}</button></div>
     ${base>0?`<div class="meter"><i style="width:${Math.min(100,Math.max(0,100*left/base))}%"></i></div><div class="spread meterText"><span>${budget?'預算':'收入'} ${whole(base)} 元</span><span>剩 ${Math.max(0,Math.floor(left/base*100))}%</span></div>`:''}
     <div class="stats"><div><small>收入</small><b>${whole(t.income)}</b></div><div><small>個人淨支出</small><b>${whole(t.net)}</b></div><div><small>待收款</small><b>${whole(owed)}</b></div></div>
-      <small class="cashBasis">${investing?'股票交割 '+signed(investing)+' 元 · 現金淨變動 '+signed(change)+' 元':budget?'當期現金淨變動 '+signed(change)+' 元':'銀行、現金與錢包的本期淨變動'}</small>
   </section>${bankLine(es)}${reminders()}${annual?chart(es):''}`;
 }
-function records(){
-  return btn('backHome',icon('prev')+'回首頁明細','','flat prefBack')+(allDates?'<div class="allHeading">全部月份</div>':bar())+recoveryButtons()+`<section><div class="spread"><h2>搜尋明細</h2>${kitty('wave','tiny')}</div>
-    <input type="search" id="search" aria-label="搜尋明細" placeholder="店家、備註、人名、金額或帳戶" value="${esc(term)}">
+// 搜尋只替換結果列，以免中文輸入法失去焦點。原有的跨月份、類型與復原功能收進篩選區。
+function monthly(){
+  return `<section id="monthly"><div class="spread monthlyHead"><h2>明細</h2>
+    <label class="inlineSearch">${icon('search')}<input type="search" id="search" aria-label="搜尋明細" placeholder="搜尋明細" value="${esc(term)}"></label></div>
+    <details class="recordFilters" ${filter||allDates||lastRemoved?'open':''}><summary>${allDates?'全部月份':annual?'全年':Number(month.slice(5))+' 月'} · <span id="matchCount" aria-live="polite"></span> 筆 · 篩選</summary>
+    ${recoveryButtons()}
     <select id="filter" aria-label="篩選類型">${opt([['','所有類型'],['split','分帳'],['card','繳卡費'],...Object.entries(types).filter(([k])=>!points(k)&&k!=='refund'||S.entries.some(e=>e.type===k))],filter)}</select>
-    <div id="rows">${filtered()}</div></section>`;
+    </details><div id="rows"></div></section>`;
+}
+function showMonthly(){
+  go('home');
+  $('#monthly').scrollIntoView({block:'start'});
 }
 const isCard=e=>e.type==='transfer'&&pay(S,'credit').includes(e.to);
-function filtered(){
+function updateResults(){
   const listed=allDates?S.entries.slice().reverse().sort(sortDate):visible();
-  const matched=listed.filter(e=>(!filter||(filter==='split'?e.split:filter==='card'?isCard(e):e.type===filter&&!isCard(e)))&&[e.note,e.cat,e.incomeSource,e.symbol,e.stockName,trades[e.trade],e.tags,accountName(e.from),accountName(e.to),e.invoice,e.amount,e.source,...(e.people||[]).map(p=>p.name),...(e.items||[]).map(i=>i.name)].join(' ').toLowerCase().includes(term.toLowerCase()));
-  const summary=`<div class="spread listCount"><small>顯示 ${matched.length} 筆 · 帳本共 ${S.entries.length} 筆</small>${matched.length<S.entries.length?btn('every','顯示全部','','flat'):''}</div>`;
-  return summary+rows(matched);
+  const matched=listed.filter(e=>(!filter||(filter==='split'?e.split:filter==='card'?isCard(e):e.type===filter&&!isCard(e)))&&[e.note,e.cat,types[e.type],isCard(e)?"繳卡費":"",e.person,e.date,fmt(e.amount),e.incomeSource,e.symbol,e.stockName,trades[e.trade],e.tags,accountName(e.from),accountName(e.to),e.invoice,e.amount,e.source,...(e.people||[]).map(p=>p.name),...(e.items||[]).map(i=>i.name)].join(' ').toLowerCase().includes(term.trim().toLowerCase()));
+  $('#matchCount').textContent=matched.length;
+  $('#rows').innerHTML=rows(matched,'',allDates);
 }
-function rows(entries,account=''){
+function rows(entries,account='',fullDate=false){
   if(!entries.length)return '<div class="empty">這段期間還沒有符合的紀錄</div>';
   const changes=shareChanges(S.entries),date=account?today():null;
   return entries.map(e=>{
     const stock=e.type==='stock',opening=stock&&e.trade==='opening',incoming=inflow(e.type)||stock&&e.trade==='sell',kind=stock?trades[e.trade]:isCard(e)?'繳卡費':e.split?'分帳':types[e.type];
     // 帳戶明細依該帳戶實際流向顯示正負號，轉帳、分帳與卡帳尾差共用餘額公式。
     const change=account?flow(e,account):0;
-    const detail=[account?e.date.replaceAll('-','/'):e.date.slice(5).replace('-','/'),kind,stock?(e.qty?fmt(e.qty)+' 股':'待補股數'):e.type==='advance'?'':e.cat].filter(Boolean).join(' · ');
+    const detail=[account||fullDate?e.date.replaceAll('-','/'):e.date.slice(5).replace('-','/'),kind,stock?(e.qty?fmt(e.qty)+' 股':'待補股數'):e.type==='advance'?'':e.cat].filter(Boolean).join(' · ');
     const paid=[e.from,e.to].filter(Boolean).map(accountName).join(' → ');
     const extras=[account&&e.date>date?'尚未計入目前餘額':'',settledDescription(e),stock?'不列入生活收支':'',e.type==='income'&&e.incomeSource?e.note:'',isCard(e)?'付款帳戶已扣款':'',...((e.people||[]).map(p=>personLabel(e.people,p))),e.line?'折抵 '+e.line+' 點':'',e.photo?'明細照片 '+photosOf(e).length+' 張':'',e.adjust?'卡帳調整 '+fmt(e.adjust)+' 元':''].filter(Boolean).join(' · ');
     const amount=account?signed(change):(opening?'成本 ':incoming?'+':isCard(e)?'−':e.type==='transfer'||shared(e)?'':'−')+fmt(e.amount)+(points(e.type)?' 點':'');
@@ -271,7 +305,7 @@ function home(){
   const distribution=cats.length?`<div class="bar">${cats.map(([,n],i)=>n>0?`<i style="background:${colors[i%7]};flex:${n}"></i>`:'').join('')}</div>${cats.map(([k,n],i)=>`<div class="category"><i class="dot" style="background:${colors[i%7]}"></i>${esc(k)}<b>${whole(n)}</b><small>${n>0?Math.round(n/total*100)+'%':'退款'}</small></div>`).join('')}`:
     `<div class="empty"><p>這${annual?'一年的':'個月的'}消費會依分類顯示在這裡</p>${btn('new','記一筆支出','expense','soft')}</div>`;
   return hero(es,t)+`<section><h2>消費分布</h2>${distribution}</section>
-    <section id="monthly"><div class="spread"><h2>明細</h2><small>${annual?'全年':Number(month.slice(5))+' 月'} · ${es.length} 筆</small>${btn('all','搜尋','','flat')}</div>${rows(es)}</section>`;
+    ${monthly()}`;
 }
 function accounts(){
   const groups=Object.entries({...areas,points:'點數'}).map(([k,title])=>[title,a=>areaOf(a)===k]);
@@ -311,7 +345,7 @@ function blank(t){
 let scanNote='',cardOverride=false,fromSearch=false,sourceDraft=null;
 function edit(t,e=null,r=null){
   fromDeposit=page==='deposit'&&e?depositDraft:null;
-  fromSearch=page==='records'&&!!e;sourceDraft=null;
+  fromSearch=page==='home'&&!!e;sourceDraft=null;
   fromBook=(page==='stocks'||page==='holding')&&!!e;original=e?clone(e):null;review=r?clone(r):null;
   const src=e||r,kind=src?(isCard(src)?'card':src.type||'expense'):t;
   form={...blank(kind),...clone(src||{}),type:kind};perType={};untouched=!src;
@@ -694,7 +728,7 @@ function settings(){
     ${btn('recovery',`<span class="prefIcon">${icon('undo')}</span><span>找回紀錄<small>回收區與歷史快照</small></span>${icon('next')}`,'','prefRow')}
     </section>
     ${S.inbox.length?`<section><h2>舊版待確認紀錄</h2>${S.inbox.map(r=>btn('review',esc(r.note||r.date)+' · '+fmt(r.amount),r.id,'full')).join('')}</section>`:''}
-    <div class="foot">LITTLE DAYS　·　7.9　｜　本機帳本 · ${S.entries.length} 筆</div>`;
+    <div class="foot">LITTLE DAYS　·　8.0　｜　本機帳本 · ${S.entries.length} 筆</div>`;
 }
 function categories(){
   return `<section><div class="spread"><h2>支出分類</h2>${btn('category','＋ 新增分類','','flat')}</div>
@@ -725,7 +759,7 @@ function backupSettings(){
       ${field('user','WebDAV 使用者名稱','','autocomplete="off"')+field('secret','WebDAV 應用程式密碼','','type="password" autocomplete="off"')}
       ${hint('只連線到你信任的私人伺服器。採整本取代，不自動合併，請先下載最新版本再修改。帳密不寫入帳本。')}
       <div class="actions">${btn('pull','從雲端還原')}${btn('push','上傳加密帳本','','soft')}</div></details></section>
-    <div class="foot">LITTLE DAYS　·　7.9　｜　本機帳本</div>`;
+    <div class="foot">LITTLE DAYS　·　8.0　｜　本機帳本</div>`;
 }
 // 連線狀態只更新提示列，避免重建整份表單而影響輸入中的內容。
 function showWarning(){
@@ -734,11 +768,13 @@ function showWarning(){
 function draw(){
   showWarning();
   if(page==='stocks'&&S.entries.some(e=>e.type==='stock'))refresh(redrawStocks);
-  const tab=Object.hasOwn(preferences,page)?'settings':({holding:'stocks',openings:'stocks',records:'home',recovery:'home',deposit:'savings'})[page]||page;
+  const tab=Object.hasOwn(preferences,page)?'settings':({holding:'stocks',openings:'stocks',recovery:'home',deposit:'savings'})[page]||page;
   document.querySelectorAll('nav button').forEach(b=>{b.classList.toggle('active',b.dataset.key===tab);b.setAttribute('aria-current',b.classList.contains('active')?'page':'false')});
   view.innerHTML=Object.hasOwn(preferences,page)?preferencePage():
-    ({home,records,recovery,savings:()=>savingsUI.list(S,maskSavings),deposit:()=>savingsUI.entry(S,depositDraft),
+    ({home,recovery,savings:()=>savingsUI.list(S,maskSavings),deposit:()=>savingsUI.entry(S,depositDraft),
       holding:()=>holdingPage(S,holding.symbol),openings:()=>openingPage({btn,field}),stocks:()=>stocks(S,bookTab==='all'),settings,add:addPage})[page]();
+  $('main>header').hidden=page==='home';
+  if(page==='home')updateResults();
   if(page==='add')updateStockQuote();
 
 }
@@ -938,8 +974,8 @@ function finish(message,pending=false){
   form=original=review=sourceDraft=quick=null;perType={};lastRemoved='';
   if(fromDeposit){returnToDeposit();return toast(message)}
   if(!search){term=filter='';annual=false;allDates=false}
-  go(search?'records':'home');
-  if(!search&&!pending)$('#monthly').scrollIntoView({block:'start'});
+  go('home');
+  if(!pending)$('#monthly').scrollIntoView({block:'start'});
   toast(message);
 }
 async function saveOne(decision){
@@ -956,7 +992,7 @@ async function saveOne(decision){
     form=original=review=null;perType={};bookTab=pending?'all':'held';go('stocks');
     return toast(pending?'已記錄扣款，可稍後補持股資料':'已更新持股');
   }
-  month=e.date.slice(0,7);
+  if(!fromSearch)month=e.date.slice(0,7);
   if(settlement(e))return finish(decision==='settled'?'款項已結清':'已記錄本次金額，保留待結清',decision==='pending');
   finish(isCard(e)?accountName(e.from)+' 已記錄扣款 '+fmt(e.amount)+' 元':'已儲存紀錄');
 }
@@ -1043,6 +1079,7 @@ async function action(k,x){
     }
     case 'nav':
       if(x!=='home')quick=null;
+      else {allDates=false;term=filter=''}
       if(x==='add'&&!form)return edit('expense');
       return go(x);
     case 'toggleSavings':{
@@ -1098,23 +1135,21 @@ async function action(k,x){
     case 'shift':allDates=false;shift(Number(x));quick=null;return draw();
     case 'period':allDates=false;annual=x==='y';return draw();
     case 'month':allDates=false;annual=false;month=month.slice(0,5)+x;return draw();
-    case 'all':allDates=false;filter=term='';return go('records');
-    case 'backHome':go('home');return $('#monthly').scrollIntoView();
-    case 'cardList':allDates=false;filter='card';term='';return go('records');
+    case 'cardList':allDates=false;filter='card';term='';return showMonthly();
     case 'saveNames':{
       const names=cleanNames(v('personalNames'));
       localStorage.setItem(namesKey,names.join(','));nicknames=names;
       $('#personalNames').value=names.join('、');return toast('已更新這個瀏覽器的名單');
     }
     case 'recovery':return go('recovery');
-    case 'backRecords':return go('records');
+    case 'backRecords':return showMonthly();
     case 'undo':return undoOne(x);
-    case 'every':allDates=true;term=filter='';return go('records');
-    case 'dates':allDates=!allDates;term=filter='';return go('records');
+    case 'every':allDates=true;term=filter='';return showMonthly();
+    case 'dates':allDates=!allDates;return showMonthly();
     case 'new':return edit(x);
     case 'edit':return edit(null,S.entries.find(r=>r.id===x));
     case 'source':{
-      quick=null;edit(null,S.entries.find(r=>r.id===x));
+      quick=null;edit(null,S.entries.find(r=>r.id===x));fromSearch=false;
       return $('.sourceHistory')?.scrollIntoView({block:'center'});
     }
     case 'paymentDetail':{
@@ -1129,7 +1164,7 @@ async function action(k,x){
     case 'cancel':{
       if(sourceDraft)return resumeSource();
       if(fromDeposit){form=original=review=null;return returnToDeposit()}
-      const p=fromBook?'stocks':review?'settings':fromSearch?'records':'home';form=original=review=null;return go(p);
+      const p=fromBook?'stocks':review?'settings':'home';form=original=review=null;return fromSearch?showMonthly():go(p);
     }
     case 'save':return saveOne();
     case 'closePayment':return saveOne('settled');
@@ -1203,7 +1238,7 @@ view.addEventListener('input',e=>{
   if(page==='add'&&(el.id==='amount'||el.id==='myShare'||el.id.startsWith('pamt')))$('#toast').hidden=true;
   if(el.id==='quickAmount')return updateQuick();
   if(el.id==='holdingsText')return previewOpenings(S,esc);
-  if(el.id==='search'){term=el.value;$('#rows').innerHTML=filtered()}
+  if(el.id==='search'){term=el.value;updateResults()}
   if(page!=='add'||el.type==='file'||el.type==='checkbox'||el.tagName==='SELECT')return;
   readForm();
   if(form.type==='stock'){
@@ -1232,7 +1267,7 @@ view.addEventListener('change',e=>{
     if(el.id==='quickAmount'&&String(quick.amount)!==el.value)updateQuick();
     return;
   }
-  if(el.id==='filter'){filter=el.value;$('#rows').innerHTML=filtered()}
+  if(el.id==='filter'){filter=el.value;updateResults()}
   if(el.id==='restore'&&el.files.length)run(async()=>{
     const current=S,file=el.files[0];el.value='';
     let parsed;try{parsed=JSON.parse(await file.text())}catch{throw Error('請選擇帳本備份。')}

@@ -313,3 +313,17 @@ dialog{padding:10px;border:0;border-radius:15px;max-width:min(96vw,740px);max-he
 #depositPreview:empty{display:none}
 .savingLog .line{font-size:14px}
 @media(max-width:365px){.savingRow{font-size:14px;gap:5px}.savingRow strong{font-size:15px}.savingList h2{font-size:16px}}
+/* 首頁從月份開始。結餘正負控制顏色，貓咪依預算維持各自表情。 */
+main>header[hidden]{display:none}
+.hero.tone-negative{background:linear-gradient(115deg,#fbe6e2,#f7ded9);border-color:#ebcec8;color:#803e35}
+.hero.tone-zero{background:#f3efe6;border-color:#e6dfcf;color:#595343}
+.hero.tone-positive{background:linear-gradient(115deg,#e0eddc,#ebf1dc);border-color:#d3e3ce;color:#334b35}
+.hero .meta{font-size:13px;line-height:1.6}
+#monthly .monthlyHead{margin-bottom:3px}
+.monthlyHead h2{flex-shrink:0}
+#monthly .inlineSearch{display:flex;align-items:center;gap:7px;width:min(72%,260px);margin:0;padding:0 10px;border-radius:13px;background:#f8f5ee;border:1px solid #e6dfd1;color:var(--green)}
+.inlineSearch svg{width:17px;height:17px}
+#monthly .inlineSearch input{width:100%;min-height:39px;margin:0;padding:4px 0;border:0;background:none;font-size:16px;font-weight:400;outline:none;color:var(--ink)}
+#monthly .inlineSearch:focus-within{outline:2px solid #93aa8c}
+#monthly .recordFilters{margin:0;border:none}
+.recordFilters summary{font-size:13px;font-weight:400;padding:6px 0;color:var(--muted)}
