@@ -1,5 +1,5 @@
 // 每次發行使用獨立離線快取；網路正常時優先取得伺服器版本。
-const CACHE='kotoba-v18-18';
+const CACHE='kotoba-v18-19';
 const ASSETS=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 const INDEX=new URL('./index.html',self.registration.scope).href;
 const ROOT=new URL('./',self.registration.scope).href;
